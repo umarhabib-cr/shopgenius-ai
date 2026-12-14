@@ -23,7 +23,7 @@ from .models import (
     SupportConversation, SupportConversationMessage, Workspace,
 )
 from .main import (
-    app, currency_minor_units, generate_ai_text_for_support, get_current_membership,
+    app, currency_minor_units, generate_ai_text_for_support, get_current_membership, get_current_user,
     get_db, hash_secret, require_manager,
 )
 
@@ -67,7 +67,8 @@ def _cart_payload(db: Session, cart: StoreCart) -> dict:
             "image_url": product.image_url, "unit_price": str(product.price),
             "quantity": line.quantity, "stock": product.stock, "line_total": str(line_total),
         })
-    return {"items": items, "subtotal": str(total), "currency": "USD"}
+    store = db.scalar(select(StorefrontSettings).where(StorefrontSettings.workspace_id == cart.workspace_id))
+    return {"items": items, "subtotal": str(total), "currency": store.currency if store else "USD"}
 
 
 class StorefrontSettingsInput(BaseModel):
@@ -388,7 +389,7 @@ class ContentDraftInput(BaseModel):
 
 @app.post("/api/v1/ai/content/drafts", tags=["AI Content Studio"])
 def save_content_draft(payload: ContentDraftInput, membership: Membership = Depends(require_manager),
-                       db: Session = Depends(get_db), user=Depends(__import__("app.main", fromlist=["get_current_user"]).get_current_user)):
+                       db: Session = Depends(get_db), user=Depends(get_current_user)):
     if payload.product_id is not None and not db.scalar(select(Product.id).where(
         Product.id == payload.product_id, Product.workspace_id == membership.workspace_id)):
         raise HTTPException(status_code=404, detail="Product not found in this workspace.")
