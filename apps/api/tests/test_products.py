@@ -582,3 +582,45 @@ def test_fulfilled_order_cannot_be_cancelled_or_restore_stock_twice(client):
         headers=headers, json={"status": "cancelled"})
     assert blocked.status_code == 409
     assert client.get(f"/api/v1/products/{product['id']}", headers=headers).json()["stock"] == 3
+
+
+
+def test_support_assistant_verifies_order_by_customer_email_and_workspace(client, monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "none")
+    account = register(client, "support-store@example.com", "Support Store")
+    other = register(client, "support-other@example.com", "Other Support Store")
+    headers = auth(account["access_token"])
+    other_headers = auth(other["access_token"])
+    product = client.post("/api/v1/products", headers=headers, json={
+        "name": "Support Item", "sku": "SUPPORT-001", "price": "15.00", "stock": 4
+    }).json()
+    order = client.post("/api/v1/orders", headers=headers, json={
+        "customer_name": "Support Customer",
+        "customer_email": "customer-support@example.com",
+        "items": [{"product_id": product["id"], "quantity": 1}],
+    }).json()
+
+    verified = client.post("/api/v1/support/ask", headers=headers, json={
+        "question": "Can you check my order status?",
+        "order_number": order["order_number"],
+        "customer_email": "customer-support@example.com",
+    })
+    assert verified.status_code == 200
+    assert order["order_number"] in verified.json()["answer"]
+    assert "pending" in verified.json()["answer"]
+    assert verified.json()["provider"] == "verified_order_lookup"
+
+    wrong_email = client.post("/api/v1/support/ask", headers=headers, json={
+        "question": "Check my order", "order_number": order["order_number"],
+        "customer_email": "someone-else@example.com",
+    })
+    assert wrong_email.status_code == 404
+    missing_pair = client.post("/api/v1/support/ask", headers=headers, json={
+        "question": "Check my order", "order_number": order["order_number"],
+    })
+    assert missing_pair.status_code == 422
+    foreign = client.post("/api/v1/support/ask", headers=other_headers, json={
+        "question": "Check my order", "order_number": order["order_number"],
+        "customer_email": "customer-support@example.com",
+    })
+    assert foreign.status_code == 404
