@@ -260,3 +260,58 @@ def test_product_variant_crud_and_workspace_isolation(client):
         f"/api/v1/products/{product_id}/variants/{variant_id}",
         headers=headers,
     ).status_code == 204
+
+
+
+def test_review_ingestion_sentiment_insights_and_tenant_isolation(client):
+    first = register(client, "reviews-owner@example.com", "Reviews Store")
+    second = register(client, "reviews-other@example.com", "Other Reviews Store")
+    headers = auth(first["access_token"])
+    other_headers = auth(second["access_token"])
+    product = client.post(
+        "/api/v1/products",
+        headers=headers,
+        json={"name": "Headphones", "sku": "HP-001", "price": "49.99", "stock": 10},
+    ).json()
+
+    positive = client.post("/api/v1/reviews", headers=headers, json={
+        "product_id": product["id"], "external_id": "rev-001", "reviewer_name": "A",
+        "rating": 5, "title": "Excellent quality", "body": "Great sound quality and comfortable fit",
+        "source": "store",
+    })
+    negative = client.post("/api/v1/reviews", headers=headers, json={
+        "product_id": product["id"], "external_id": "rev-002", "reviewer_name": "B",
+        "rating": 1, "title": "Broken item", "body": "Poor quality, damaged and disappointing",
+        "source": "store",
+    })
+    assert positive.status_code == 201 and positive.json()["sentiment"] == "positive"
+    assert negative.status_code == 201 and negative.json()["sentiment"] == "negative"
+    assert client.post("/api/v1/reviews", headers=headers, json={
+        "product_id": 99999, "rating": 5, "body": "Great product"
+    }).status_code == 404
+    assert client.post("/api/v1/reviews", headers=headers, json={
+        "external_id": "rev-001", "rating": 5, "body": "Duplicate review"
+    }).status_code == 409
+
+    insights = client.get("/api/v1/reviews/insights", headers=headers).json()
+    assert insights["total_reviews"] == 2
+    assert insights["sentiment"] == {"positive": 1, "neutral": 0, "negative": 1}
+    assert insights["average_rating"] == 3.0
+    assert client.get("/api/v1/reviews", headers=other_headers).json() == []
+    assert client.get("/api/v1/reviews/insights", headers=other_headers).json()["total_reviews"] == 0
+
+
+def test_review_csv_import_validation_and_duplicate_handling(client):
+    account = register(client, "reviews-csv@example.com", "Review CSV Store")
+    headers = auth(account["access_token"])
+    payload = "external_id,reviewer_name,rating,title,body,source\\nr-1,Sam,5,Great,Excellent product and fast delivery,shop\\nr-1,Sam,5,Duplicate,Excellent again,shop\\nr-2,Jo,9,Invalid,Rating is outside range,shop\\n,Lee,2,Bad,Very poor and broken,shop"
+    imported = client.post(
+        "/api/v1/reviews/import.csv",
+        headers=headers,
+        files={"file": ("reviews.csv", payload, "text/csv")},
+    )
+    assert imported.status_code == 200
+    assert imported.json()["created"] == 2
+    assert imported.json()["skipped_duplicates"] == 1
+    assert len(imported.json()["errors"]) == 1
+    assert client.get("/api/v1/reviews?sentiment=negative", headers=headers).json()[0]["rating"] == 2
