@@ -147,6 +147,26 @@ class ProductRead(BaseModel):
 
 
 
+
+
+class RecommendationRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=300)
+    category: str | None = Field(default=None, max_length=100)
+    max_price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+class ProductRecommendation(BaseModel):
+    product: ProductRead
+    relevance_score: int
+    reasons: list[str]
+
+
+class RecommendationResponse(BaseModel):
+    recommendations: list[ProductRecommendation]
+    method: str
+
+
 class ReviewCreate(BaseModel):
     product_id: int | None = None
     external_id: str | None = Field(default=None, max_length=180)
@@ -721,3 +741,58 @@ def get_review_insights(
     rows = db.scalars(query).all()
     result = review_insights_from_rows(rows)
     return result
+
+
+@app.post("/api/v1/assistant/recommendations", response_model=RecommendationResponse, tags=["Shopping Assistant"])
+def recommend_products(
+    payload: RecommendationRequest,
+    membership: Membership = Depends(get_current_membership),
+    db: Session = Depends(get_db),
+):
+    products = db.scalars(select(Product).where(Product.workspace_id == membership.workspace_id)).all()
+    terms = [term for term in re.findall(r"[a-z0-9]+", payload.query.lower()) if len(term) > 2]
+    ranked = []
+    for product in products:
+        if payload.category and product.category.lower() != payload.category.lower():
+            continue
+        if payload.max_price is not None and product.price > payload.max_price:
+            continue
+        name = product.name.lower()
+        category = product.category.lower()
+        description = (product.description or "").lower()
+        sku = product.sku.lower()
+        score = 0
+        matched = []
+        for term in terms:
+            weight = 0
+            if term in name:
+                weight += 4
+            if term in category:
+                weight += 3
+            if term in description:
+                weight += 1
+            if term in sku:
+                weight += 1
+            if weight:
+                score += weight
+                matched.append(term)
+        if score == 0:
+            continue
+        reasons = [f"Matches your search for {', '.join(matched[:4])}."]
+        if payload.category:
+            reasons.append(f"In the {product.category} category.")
+        if payload.max_price is not None:
+            reasons.append(f"Within your {payload.max_price} budget.")
+        if product.stock > 0:
+            reasons.append("Currently in stock.")
+        else:
+            reasons.append("Currently out of stock.")
+        ranked.append((score, product, reasons))
+    ranked.sort(key=lambda item: (-item[0], item[1].price, item[1].name.lower()))
+    return {
+        "recommendations": [
+            {"product": product, "relevance_score": score, "reasons": reasons}
+            for score, product, reasons in ranked[:payload.limit]
+        ],
+        "method": "workspace_scoped_keyword_retrieval",
+    }
