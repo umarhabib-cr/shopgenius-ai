@@ -264,7 +264,7 @@ def product_categories(membership: Membership = Depends(get_current_membership),
     ).all()
 
 
-@app.get("/api/v1/products/export.csv", tags=["Products"])
+@app.get("/api/v1/catalogue/export.csv", tags=["Products"])
 def export_products(membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
     products = db.scalars(select(Product).where(Product.workspace_id == membership.workspace_id).order_by(Product.id)).all()
     buffer = io.StringIO()
