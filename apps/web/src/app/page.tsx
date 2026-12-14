@@ -20,6 +20,7 @@ type Summary = { total_products: number; total_units: number; inventory_value: s
 type Review = { id: number; product_id: number | null; reviewer_name: string; rating: number; title: string; body: string; sentiment: "positive" | "neutral" | "negative"; source: string; created_at: string };
 type ReviewInsights = { total_reviews: number; average_rating: number; sentiment: { positive: number; neutral: number; negative: number }; top_positive_themes: { term: string; mentions: number }[]; top_negative_themes: { term: string; mentions: number }[]; sentiment_method: string };
 type Recommendation = { product: Product; relevance_score: number; reasons: string[] };
+type Workspace = { id: number; name: string; slug: string; role: string };
 const modules = [
   { icon: ChartNoAxesCombined, title: "Advanced analytics", description: "Sales, revenue, conversion and customer cohort reporting once order data is connected." },
   { icon: Boxes, title: "Shopify integration", description: "OAuth, catalogue sync, inventory sync and webhook processing." },
@@ -30,6 +31,8 @@ const modules = [
 export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
   const [token, setToken] = useState<string | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>("");
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<"register" | "login">("register");
   const [authForm, setAuthForm] = useState({ email: "", password: "", full_name: "", workspace_name: "" });
@@ -68,7 +71,16 @@ export default function Home() {
   const [supportError, setSupportError] = useState("");
   const [supportLoading, setSupportLoading] = useState(false);
 
-  useEffect(() => { const saved = window.localStorage.getItem("shopgenius_access_token"); if (saved) setToken(saved); setAuthReady(true); }, []);
+  useEffect(() => { const saved = window.localStorage.getItem("shopgenius_access_token"); const savedWorkspace = window.localStorage.getItem("shopgenius_workspace_id"); if (saved) setToken(saved); if (savedWorkspace) setSelectedWorkspaceId(savedWorkspace); setAuthReady(true); }, []);
+
+  const requestHeaders = (extra: Record<string, string> = {}) => ({ ...extra, Authorization: `Bearer ${token}`, ...(selectedWorkspaceId ? { "X-Workspace-ID": selectedWorkspaceId } : {}) });
+
+  useEffect(() => {
+    if (!authReady || !token) return;
+    void fetch(`${API_URL}/api/v1/workspaces`, { headers: requestHeaders(), cache: "no-store" })
+      .then(async response => { if (!response.ok) return; const rows: Workspace[] = await response.json(); setWorkspaces(rows); const stored = window.localStorage.getItem("shopgenius_workspace_id"); const valid = rows.some(row => String(row.id) === stored); if (!valid && rows[0]) { setSelectedWorkspaceId(String(rows[0].id)); window.localStorage.setItem("shopgenius_workspace_id", String(rows[0].id)); } })
+      .catch(() => setWorkspaces([]));
+  }, [authReady, token]);
 
   const loadData = useCallback(async () => {
     if (!token) { setLoading(false); return; }
@@ -90,13 +102,13 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  }, [search, category, page, token]);
+  }, [search, category, page, token, selectedWorkspaceId]);
 
   useEffect(() => { if (authReady && token) void loadData(); }, [authReady, token, loadData]);
   const loadReviewData = useCallback(async () => {
     if (!token) return;
     try {
-      const headers = { Authorization: `Bearer ${token}` };
+      const headers = requestHeaders();
       const [reviewsResponse, insightsResponse] = await Promise.all([
         fetch(`${API_URL}/api/v1/reviews?page=1&page_size=8`, { cache: "no-store", headers }),
         fetch(`${API_URL}/api/v1/reviews/insights`, { cache: "no-store", headers }),
@@ -115,7 +127,7 @@ export default function Home() {
     try {
       const response = await fetch(`${API_URL}/api/v1/reviews`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ ...reviewForm, product_id: reviewForm.product_id ? Number(reviewForm.product_id) : null, rating: Number(reviewForm.rating) }),
       });
       const body = await response.json();
@@ -194,12 +206,12 @@ export default function Home() {
     try {
       const response = await fetch(`${API_URL}/api/v1/auth/${authMode}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(authMode === "register" ? authForm : { email: authForm.email, password: authForm.password }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Authentication failed.");
-      window.localStorage.setItem("shopgenius_access_token", body.access_token); setToken(body.access_token);
+      window.localStorage.setItem("shopgenius_access_token", body.access_token); setToken(body.access_token); if (body.workspace?.id) { const id = String(body.workspace.id); setSelectedWorkspaceId(id); window.localStorage.setItem("shopgenius_workspace_id", id); }
     } catch (err) { setError(err instanceof Error ? err.message : "Authentication failed."); }
     finally { setSaving(false); }
   }
 
-  function signOut() { window.localStorage.removeItem("shopgenius_access_token"); setToken(null); setProducts([]); setSummary({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0 }); }
+  function signOut() { window.localStorage.removeItem("shopgenius_access_token"); window.localStorage.removeItem("shopgenius_workspace_id"); setWorkspaces([]); setSelectedWorkspaceId(""); setToken(null); setProducts([]); setSummary({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0 }); }
 
   function beginEdit(product: Product) {
     setEditingId(product.id);
@@ -357,6 +369,7 @@ export default function Home() {
       {supportAnswer && <article className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><p className="whitespace-pre-wrap text-sm leading-6">{supportAnswer.answer}</p><p className="mt-3 text-[10px] text-[var(--muted)]">Source SKUs: {supportAnswer.sources.join(", ") || "No catalogue match"} · {supportAnswer.provider}</p></article>}
     </section>
 
+    {workspaces.length > 1 && <section className="mx-auto max-w-7xl border-b border-[var(--border)] py-4"><label htmlFor="workspace-switcher" className="mr-3 text-xs text-[var(--muted)]">ACTIVE WORKSPACE</label><select id="workspace-switcher" value={selectedWorkspaceId} onChange={event => { const id = event.target.value; setSelectedWorkspaceId(id); window.localStorage.setItem("shopgenius_workspace_id", id); setPage(1); }} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">{workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name} · {workspace.role}</option>)}</select></section>}
     <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12"><div className="mb-7"><p className="text-xs tracking-[.2em] text-[var(--muted)]">NEXT EXPANSIONS</p><h2 className="mt-2 text-2xl font-semibold">Integrations and operations.</h2></div><div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">{modules.map(({ icon: Icon, title, description }) => <article key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><Icon size={20} className="text-[var(--accent)]" /><h3 className="mt-4 text-sm font-medium">{title}</h3><p className="mt-2 text-xs leading-6 text-[var(--muted)]">{description}</p></article>)}</div></section>
     <footer className="mx-auto max-w-7xl border-t border-[var(--border)] py-6 text-xs text-[var(--muted)]">SHOPGENIUS AI · DEVELOPMENT BUILD 0.5.0</footer>
   </main>;
