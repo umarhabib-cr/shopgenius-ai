@@ -24,6 +24,7 @@ type Workspace = { id: number; name: string; slug: string; role: string };
 type PendingInvitation = { id: number; invited_email: string; role: string; expires_at: string };
 type ShopifyStatus = { connected: boolean; shop_domain: string | null; last_synced_at: string | null; configured: boolean };
 type SalesAnalytics = { period_days: number; daily_revenue: { date: string; revenue: string }[]; top_products: { name: string; units_sold: number; revenue: string }[] };
+type SupportTurn = { role: "user" | "assistant"; content: string };
 type StoreOrder = { id: number; order_number: string; source: string; customer_name: string; customer_email: string | null; status: "pending" | "fulfilled" | "cancelled"; payment_status: "unpaid" | "checkout_pending" | "paid" | "failed"; stripe_checkout_url?: string | null; subtotal: string; created_at: string; items: { id: number; product_name: string; sku: string; quantity: number; unit_price: string; line_total: string }[] };
 const modules = [
   { icon: ChartNoAxesCombined, title: "Advanced analytics", description: "Sales, revenue, conversion and customer cohort reporting once order data is connected." },
@@ -75,6 +76,9 @@ export default function Home() {
   const [assistantCategory, setAssistantCategory] = useState("");
   const [assistantBudget, setAssistantBudget] = useState("");
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [comparison, setComparison] = useState<Product[]>([]);
+  const [compareError, setCompareError] = useState("");
   const [assistantError, setAssistantError] = useState("");
   const [assistantLoading, setAssistantLoading] = useState(false);
   const [contentProductId, setContentProductId] = useState("");
@@ -83,6 +87,7 @@ export default function Home() {
   const [generatedContent, setGeneratedContent] = useState<{title:string;short_description:string;long_description:string;seo_title:string;meta_description:string;bullet_points:string[];provider:string} | null>(null);
   const [contentError, setContentError] = useState("");
   const [supportQuestion, setSupportQuestion] = useState("");
+  const [supportHistory, setSupportHistory] = useState<SupportTurn[]>([]);
   const [supportOrderNumber, setSupportOrderNumber] = useState("");
   const [supportCustomerEmail, setSupportCustomerEmail] = useState("");
   const [supportAnswer, setSupportAnswer] = useState<{answer:string;sources:string[];provider:string} | null>(null);
@@ -215,6 +220,19 @@ export default function Home() {
   }
 
 
+  async function compareProducts() {
+    setCompareError(""); setComparison([]);
+    try {
+      const response = await apiFetch(`${API_URL}/api/v1/assistant/compare`, {
+        method: "POST", headers: requestHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ product_ids: compareIds.map(Number) }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || "Product comparison failed.");
+      setComparison(body.products || []);
+    } catch (err) { setCompareError(err instanceof Error ? err.message : "Product comparison failed."); }
+  }
+
   async function generateContent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setContentError(""); setGeneratedContent(null);
     try {
@@ -236,11 +254,13 @@ export default function Home() {
       const response = await apiFetch(`${API_URL}/api/v1/support/ask`, {
         method: "POST",
         headers: requestHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ question: supportQuestion, order_number: supportOrderNumber || null, customer_email: supportCustomerEmail || null }),
+        body: JSON.stringify({ question: supportQuestion, order_number: supportOrderNumber || null, customer_email: supportCustomerEmail || null, history: supportHistory.slice(-10) }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail || "Support assistant failed.");
+      setSupportHistory(current => [...current, { role: "user", content: supportQuestion }, { role: "assistant", content: body.answer }].slice(-10));
       setSupportAnswer(body);
+      setSupportQuestion("");
     } catch (err) { setSupportError(err instanceof Error ? err.message : "Support assistant failed."); }
     finally { setSupportLoading(false); }
   }
@@ -624,7 +644,14 @@ export default function Home() {
       </form>
       {assistantError && <p role="alert" className="mt-3 text-xs text-rose-300">{assistantError}</p>}
       {recommendations.length > 0 ? <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">{recommendations.map(item => <article key={item.product.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold">{item.product.name}</h3><p className="mt-1 text-xs text-[var(--muted)]">{item.product.category} · {item.product.sku}</p></div><span className="rounded-md border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--muted)]">Match {item.relevance_score}</span></div><p className="mt-3 text-lg font-semibold tabular-nums">{currency.format(Number(item.product.price))}</p><ul className="mt-2 space-y-1">{item.reasons.map(reason => <li key={reason} className="text-xs leading-5 text-[var(--muted)]">• {reason}</li>)}</ul></article>)}</div> : assistantQuery && !assistantLoading && <p className="mt-4 text-sm text-[var(--muted)]">No recommendations yet. Submit a search to discover matching catalogue items.</p>}
-      <p className="mt-3 text-[10px] text-[var(--muted)]">Current version uses transparent keyword-based catalogue retrieval. It is not yet an LLM chat assistant.</p>
+
+      <div className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="mb-3"><h3 className="text-sm font-semibold">Compare products</h3><p className="mt-1 text-xs text-[var(--muted)]">Choose two to four catalogue products to compare price, stock and product details.</p></div>
+        <div className="flex flex-wrap gap-3"><select multiple value={compareIds} onChange={e => setCompareIds(Array.from(e.target.selectedOptions, option => option.value).slice(0, 4))} className="min-h-24 min-w-64 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm">{products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.sku}</option>)}</select><button type="button" disabled={compareIds.length < 2 || compareIds.length > 4} onClick={() => void compareProducts()} className="self-end rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm disabled:opacity-40">Compare selected</button></div>
+        {compareError && <p role="alert" className="mt-3 text-xs text-rose-300">{compareError}</p>}
+        {comparison.length > 0 && <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-4">{comparison.map(product => <article key={product.id} className="rounded-lg border border-[var(--border)] p-3"><p className="text-sm font-semibold">{product.name}</p><p className="mt-1 text-xs text-[var(--muted)]">{product.category} · {product.sku}</p><p className="mt-3 text-lg font-semibold">{currency.format(Number(product.price))}</p><p className="mt-1 text-xs text-[var(--muted)]">{product.stock} in stock</p><p className="mt-2 text-xs leading-5 text-[var(--muted)]">{product.description || "No description provided."}</p></article>)}</div>}
+      </div>
+      <p className="mt-3 text-[10px] text-[var(--muted)]">Product discovery uses transparent keyword-based retrieval; comparisons are based on saved catalogue attributes.</p>
     </section>
 
 
@@ -641,7 +668,8 @@ export default function Home() {
     </section>
 
     <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12">
-      <div className="mb-6"><p className="text-xs tracking-[.2em] text-[var(--muted)]">STORE SUPPORT</p><h2 className="mt-2 text-2xl font-semibold">Catalogue-aware support assistant</h2><p className="mt-2 text-sm text-[var(--muted)]">Ask product questions or verify an order using its order number and the customer email recorded at checkout. Shipping and payment status are not connected.</p></div>
+      <div className="mb-6"><p className="text-xs tracking-[.2em] text-[var(--muted)]">STORE SUPPORT</p><h2 className="mt-2 text-2xl font-semibold">Catalogue-aware support assistant</h2><p className="mt-2 text-sm text-[var(--muted)]">Ask product questions or verify an order with its number and customer email. The assistant keeps recent conversation context while this dashboard session remains open.</p></div>
+      {supportHistory.length > 0 && <div className="mb-4 space-y-2">{supportHistory.map((turn, index) => <div key={index} className={turn.role === "user" ? "ml-8 rounded-lg border border-[var(--border)] p-3 text-sm" : "mr-8 rounded-lg bg-[var(--surface)] p-3 text-sm"}><p className="mb-1 text-[10px] uppercase tracking-wide text-[var(--muted)]">{turn.role}</p><p className="whitespace-pre-wrap leading-6">{turn.content}</p></div>)}<button type="button" onClick={() => { setSupportHistory([]); setSupportAnswer(null); }} className="text-xs text-[var(--muted)] underline">Clear conversation</button></div>}
       <form onSubmit={askSupport} className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 md:grid-cols-2"><input required minLength={2} maxLength={2000} placeholder="Ask about price, availability or an order..." value={supportQuestion} onChange={e => setSupportQuestion(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm md:col-span-2" /><input placeholder="Order number (optional)" value={supportOrderNumber} onChange={e => setSupportOrderNumber(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><input type="email" placeholder="Customer email (required with order number)" value={supportCustomerEmail} onChange={e => setSupportCustomerEmail(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><button disabled={supportLoading} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50 md:col-span-2">{supportLoading ? "Thinking..." : "Ask assistant"}</button></form>
       {supportError && <p role="alert" className="mt-3 text-xs text-rose-300">{supportError}</p>}
       {supportAnswer && <article className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><p className="whitespace-pre-wrap text-sm leading-6">{supportAnswer.answer}</p><p className="mt-3 text-[10px] text-[var(--muted)]">Source SKUs: {supportAnswer.sources.join(", ") || "No catalogue match"} · {supportAnswer.provider}</p></article>}
