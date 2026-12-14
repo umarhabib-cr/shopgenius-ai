@@ -22,6 +22,7 @@ type ReviewInsights = { total_reviews: number; average_rating: number; sentiment
 type Recommendation = { product: Product; relevance_score: number; reasons: string[] };
 type Workspace = { id: number; name: string; slug: string; role: string };
 type PendingInvitation = { id: number; invited_email: string; role: string; expires_at: string };
+type ShopifyStatus = { connected: boolean; shop_domain: string | null; last_synced_at: string | null; configured: boolean };
 type StoreOrder = { id: number; order_number: string; customer_name: string; customer_email: string | null; status: "pending" | "fulfilled" | "cancelled"; payment_status: "unpaid" | "checkout_pending" | "paid" | "failed"; stripe_checkout_url?: string | null; subtotal: string; created_at: string; items: { id: number; product_name: string; sku: string; quantity: number; unit_price: string; line_total: string }[] };
 const modules = [
   { icon: ChartNoAxesCombined, title: "Advanced analytics", description: "Sales, revenue, conversion and customer cohort reporting once order data is connected." },
@@ -89,6 +90,10 @@ export default function Home() {
   const [orderForm, setOrderForm] = useState({ customer_name: "", customer_email: "", product_id: "", quantity: "1" });
   const [orderError, setOrderError] = useState("");
   const [orderSaving, setOrderSaving] = useState(false);
+  const [shopDomain, setShopDomain] = useState("");
+  const [shopifyStatus, setShopifyStatus] = useState<ShopifyStatus | null>(null);
+  const [shopifyError, setShopifyError] = useState("");
+  const [shopifyBusy, setShopifyBusy] = useState(false);
 
   useEffect(() => { const saved = window.localStorage.getItem("shopgenius_access_token"); const savedWorkspace = window.localStorage.getItem("shopgenius_workspace_id"); if (saved) setToken(saved); if (savedWorkspace) setSelectedWorkspaceId(savedWorkspace); if (!saved) { void fetch(`${API_URL}/api/v1/auth/refresh`, { method: "POST", credentials: "include" }).then(async response => { if (response.ok) { const body = await response.json(); window.localStorage.setItem("shopgenius_access_token", body.access_token); setToken(body.access_token); } }).finally(() => setAuthReady(true)); } else setAuthReady(true); }, []);
 
@@ -279,6 +284,39 @@ export default function Home() {
     else setPendingInvitations([]);
   }
 
+
+
+  const loadShopifyStatus = useCallback(async () => {
+    if (!token) return;
+    try {
+      const response = await apiFetch(`${API_URL}/api/v1/integrations/shopify/status`, { headers: requestHeaders(), cache: "no-store" });
+      if (response.ok) setShopifyStatus(await response.json());
+    } catch { setShopifyError("Could not load Shopify connection status."); }
+  }, [token, selectedWorkspaceId]);
+
+  useEffect(() => { if (authReady && token) void loadShopifyStatus(); }, [authReady, token, loadShopifyStatus]);
+
+  async function connectShopify(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setShopifyBusy(true); setShopifyError("");
+    try {
+      const response = await apiFetch(`${API_URL}/api/v1/integrations/shopify/connect?shop=${encodeURIComponent(shopDomain.trim())}`, { headers: requestHeaders() });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || "Could not start Shopify connection.");
+      window.location.assign(body.authorization_url);
+    } catch (err) { setShopifyError(err instanceof Error ? err.message : "Could not start Shopify connection."); setShopifyBusy(false); }
+  }
+
+  async function syncShopify() {
+    setShopifyBusy(true); setShopifyError("");
+    try {
+      const response = await apiFetch(`${API_URL}/api/v1/integrations/shopify/sync`, { method: "POST", headers: requestHeaders() });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || "Shopify sync failed.");
+      setShopifyError(`Synced ${body.synced_variants} product variants from ${body.shop_domain}.`);
+      await Promise.all([loadShopifyStatus(), loadData()]);
+    } catch (err) { setShopifyError(err instanceof Error ? err.message : "Shopify sync failed."); }
+    finally { setShopifyBusy(false); }
+  }
 
   const loadOrders = useCallback(async () => {
     if (!token) return;
@@ -539,6 +577,14 @@ export default function Home() {
       {workspaces.find(workspace => String(workspace.id) === selectedWorkspaceId && ["owner","admin"].includes(workspace.role)) && <form onSubmit={createOrder} className="mb-5 grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 md:grid-cols-2 lg:grid-cols-5"><input required minLength={2} placeholder="Customer name" value={orderForm.customer_name} onChange={e => setOrderForm({ ...orderForm, customer_name: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><input type="email" placeholder="Customer email (optional)" value={orderForm.customer_email} onChange={e => setOrderForm({ ...orderForm, customer_email: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><select required value={orderForm.product_id} onChange={e => setOrderForm({ ...orderForm, product_id: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"><option value="">Choose product</option>{products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.sku} · {product.stock} in stock</option>)}</select><input required type="number" min="1" step="1" value={orderForm.quantity} onChange={e => setOrderForm({ ...orderForm, quantity: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><button disabled={orderSaving || products.length === 0} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{orderSaving ? "Creating..." : "Create order"}</button></form>}
       {orderError && <p role="alert" className="mb-3 text-xs text-rose-300">{orderError}</p>}
       <div className="space-y-3">{orders.length === 0 ? <div className="rounded-xl border border-dashed border-[var(--border)] p-7 text-center text-sm text-[var(--muted)]">No orders yet. Create a manual order to start tracking fulfilment.</div> : orders.map(order => <article key={order.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-semibold">{order.order_number} <span className="ml-2 rounded-full border border-[var(--border)] px-2 py-1 text-[10px] font-normal uppercase tracking-wide">{order.status}</span></p><p className="mt-1 text-xs text-[var(--muted)]">{order.customer_name}{order.customer_email ? ` · ${order.customer_email}` : ""} · {new Date(order.created_at).toLocaleDateString()}</p></div><div className="text-right"><p className="text-sm font-semibold tabular-nums">{currency.format(Number(order.subtotal))}</p><p className="mt-1 text-[10px] uppercase tracking-wide text-[var(--muted)]">Payment: {order.payment_status.replace("_", " ")}</p></div></div><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-[var(--muted)]">{order.items.map(item => `${item.product_name} × ${item.quantity}`).join(" · ")}</p>{order.status === "pending" && workspaces.find(workspace => String(workspace.id) === selectedWorkspaceId && ["owner","admin"].includes(workspace.role)) && <div className="flex flex-wrap gap-2">{order.payment_status !== "paid" && <button type="button" onClick={() => void createPaymentCheckout(order.id)} className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs">Create Stripe checkout</button>}<button type="button" onClick={() => void changeOrderStatus(order.id, "fulfilled")} className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs">Mark fulfilled</button><button type="button" onClick={() => { if (window.confirm("Cancel this order and restore its reserved stock?")) void changeOrderStatus(order.id, "cancelled"); }} className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-rose-300">Cancel</button></div>}</div></article>)}</div>
+    </section>
+
+
+    <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12">
+      <div className="mb-5"><p className="text-xs tracking-[.2em] text-[var(--muted)]">STORE INTEGRATION</p><h2 className="mt-2 text-2xl font-semibold">Shopify connection</h2><p className="mt-2 text-sm text-[var(--muted)]">Connect a Shopify store using OAuth, then sync its products and variants into this workspace.</p></div>
+      {shopifyStatus?.connected ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><div><p className="text-sm font-semibold">{shopifyStatus.shop_domain}</p><p className="mt-1 text-xs text-[var(--muted)]">Connected · Last sync: {shopifyStatus.last_synced_at ? new Date(shopifyStatus.last_synced_at).toLocaleString() : "Never"}</p></div><button type="button" disabled={shopifyBusy} onClick={() => void syncShopify()} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{shopifyBusy ? "Syncing..." : "Sync catalogue"}</button></div> : <form onSubmit={connectShopify} className="flex flex-wrap gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><input required pattern="[A-Za-z0-9][A-Za-z0-9-]*\.myshopify\.com" placeholder="your-store.myshopify.com" value={shopDomain} onChange={e => setShopDomain(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><button disabled={shopifyBusy || !shopifyStatus?.configured} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{shopifyBusy ? "Connecting..." : "Connect Shopify"}</button></form>}
+      {shopifyError && <p role="status" className="mt-3 text-xs text-[var(--muted)]">{shopifyError}</p>}
+      {shopifyStatus && !shopifyStatus.configured && <p className="mt-3 text-xs text-[var(--muted)]">Add SHOPIFY_API_KEY, SHOPIFY_API_SECRET and a public HTTPS APP_URL to enable OAuth.</p>}
     </section>
 
     <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-10">
