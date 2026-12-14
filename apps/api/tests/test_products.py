@@ -347,3 +347,49 @@ def test_shopping_assistant_recommendations_are_relevant_and_workspace_scoped(cl
     assert client.post("/api/v1/assistant/recommendations", headers=headers, json={
         "query": "backpack", "max_price": "20.00"
     }).json()["recommendations"] == []
+
+
+
+def test_support_assistant_only_uses_current_workspace_catalogue(client):
+    owner = register(client, "support-owner@example.com", "Support Store")
+    other = register(client, "support-other@example.com", "Other Support Store")
+    headers = auth(owner["access_token"])
+    other_headers = auth(other["access_token"])
+    product = client.post("/api/v1/products", headers=other_headers, json={
+        "name": "Private Premium Camera", "sku": "PRIVATE-CAM", "category": "Cameras",
+        "description": "A private camera with optical zoom", "price": "900.00", "stock": 4,
+    }).json()
+    own = client.post("/api/v1/products", headers=headers, json={
+        "name": "Compact Travel Camera", "sku": "OWN-CAM", "category": "Cameras",
+        "description": "A compact camera for travel", "price": "250.00", "stock": 2,
+    }).json()
+
+    answer = client.post("/api/v1/support/ask", headers=headers, json={"question": "camera zoom"})
+    assert answer.status_code == 200
+    assert "OWN-CAM" in answer.json()["sources"]
+    assert "PRIVATE-CAM" not in answer.text
+
+    hidden = client.post("/api/v1/support/ask", headers=headers, json={
+        "question": "tell me about this", "product_id": product["id"]
+    })
+    assert hidden.status_code == 404
+
+    specific = client.post("/api/v1/support/ask", headers=headers, json={
+        "question": "tell me about this camera", "product_id": own["id"]
+    })
+    assert specific.status_code == 200
+    assert "OWN-CAM" in specific.json()["sources"]
+
+
+def test_ai_content_requires_existing_workspace_product_and_configured_provider(client, monkeypatch):
+    account = register(client, "content-owner@example.com", "Content Store")
+    headers = auth(account["access_token"])
+    product = client.post("/api/v1/products", headers=headers, json={
+        "name": "Ceramic Coffee Mug", "sku": "MUG-1", "category": "Kitchen",
+        "description": "A ceramic mug", "price": "12.00", "stock": 10,
+    }).json()
+    monkeypatch.setenv("AI_PROVIDER", "none")
+    response = client.post("/api/v1/ai/content", headers=headers, json={"product_id": product["id"]})
+    assert response.status_code == 503
+    missing = client.post("/api/v1/ai/content", headers=headers, json={"product_id": 99999})
+    assert missing.status_code == 404
