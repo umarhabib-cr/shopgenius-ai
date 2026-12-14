@@ -3,7 +3,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "20261215_0009_storefront_ops"
-down_revision = "20261215_0008_shopify_inventory"
+down_revision = "20261215_0008"
 branch_labels = None
 depends_on = None
 
