@@ -6,7 +6,7 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 
 - Product catalogue API: create, list, search, retrieve, update and delete products.
 - Inventory summary: product count, total units, stock value and low-stock count.
-- Connected dashboard: live API-backed catalogue, product creation, search and deletion.
+- Connected dashboard: live API-backed catalogue, product creation, editing, search and deletion.
 - PostgreSQL persistence through SQLAlchemy.
 - Docker Compose foundation for the web app, API and database.
 - FastAPI interactive API documentation.
