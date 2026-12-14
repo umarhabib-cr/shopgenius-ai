@@ -81,6 +81,22 @@ pytest -q
 6. Store support assistant and Shopify integration.
 7. Analytics, integration hardening and production deployment.
 
+
+## Authentication and workspace isolation
+
+The API requires a bearer access token for workspace data:
+
+- `POST /api/v1/auth/register` — create an account and its first workspace.
+- `POST /api/v1/auth/login` — authenticate and receive a JWT.
+- `GET /api/v1/auth/me` — retrieve the authenticated user and current workspace.
+- `GET /api/v1/workspaces` — list workspaces the user belongs to.
+
+Send the token as `Authorization: Bearer <access_token>` for product and dashboard requests. Passwords are hashed with Argon2. New users receive the `owner` role in their newly created workspace. Product records and summary queries are scoped to that workspace.
+
+Before deployment, set a long, random `JWT_SECRET_KEY`, configure `CORS_ORIGINS` to your actual frontend origin(s), and serve the app over HTTPS. Access tokens currently expire after the configured `ACCESS_TOKEN_MINUTES`; refresh-token rotation, password reset, email verification, team invitations and workspace switching are not implemented yet.
+
+**Database upgrade warning:** this release changes the product schema to require `workspace_id`. The current startup table creation is intended for a fresh development database and is not a schema migration system. Do not point this version at an existing database containing earlier product rows without first backing it up and preparing a migration. Alembic migrations are a required follow-up before production upgrades.
+
 ## Security notes
 
 Never commit real API keys, passwords, tokens, customer data or production exports. Use strong secrets, HTTPS, least-privilege credentials and tenant-scoped authorization before exposing this service publicly. The current build is a development foundation, not a production-hardened multi-tenant SaaS.
