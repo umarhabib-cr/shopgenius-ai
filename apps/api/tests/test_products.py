@@ -764,3 +764,43 @@ def test_stripe_paid_webhook_marks_order_paid_and_blocks_unrefunded_cancel(clien
     blocked = client.patch(f"/api/v1/orders/{order['id']}/status", headers=headers,
         json={"status": "cancelled"})
     assert blocked.status_code == 409
+
+
+def test_shopify_order_import_is_idempotent_and_does_not_double_reserve_stock(client):
+    account = register(client, "shopify-orders@example.com", "Shopify Orders Workspace")
+    headers = auth(account["access_token"])
+    product = client.post("/api/v1/products", headers=headers, json={
+        "name": "Imported Product", "sku": "SHOP-IMPORTED-1", "price": "12.00", "stock": 7
+    }).json()
+    db = client.testing_session()
+    local_product = db.get(main.Product, product["id"])
+    local_product.shopify_variant_id = "variant-9001"
+    local_product.shopify_product_id = "product-900"
+    db.commit()
+    payload = {
+        "id": 90001, "name": "#1001", "email": "buyer@example.com",
+        "financial_status": "paid", "fulfillment_status": None,
+        "subtotal_price": "24.00", "total_price": "26.00",
+        "customer": {"first_name": "Store", "last_name": "Buyer"},
+        "line_items": [{"variant_id": 9001, "title": "Imported Product", "sku": "SHOP-IMPORTED-1",
+                        "quantity": 2, "price": "12.00"}],
+    }
+    imported = main.upsert_shopify_order(db, account["workspace"]["id"], payload)
+    db.commit()
+    order_id = imported.id
+    assert imported.source == "shopify"
+    assert imported.payment_status == "paid"
+    assert imported.items[0].product_id == product["id"]
+    assert imported.subtotal == 24
+    updated_payload = {**payload, "cancelled_at": "2026-12-15T00:00:00Z", "financial_status": "refunded"}
+    updated = main.upsert_shopify_order(db, account["workspace"]["id"], updated_payload)
+    db.commit()
+    assert updated.id == order_id
+    assert updated.status == "cancelled"
+    assert updated.payment_status == "unpaid"
+    assert db.get(main.Product, product["id"]).stock == 7
+    db.close()
+    listed = client.get("/api/v1/orders", headers=headers)
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    assert listed.json()[0]["source"] == "shopify"
