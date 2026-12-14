@@ -1052,7 +1052,7 @@ def upsert_shopify_order(db: Session, workspace_id: int, shop_order: dict) -> Or
     financial_status = str(shop_order.get("financial_status") or "").lower()
     fulfillment_status = str(shop_order.get("fulfillment_status") or "").lower()
     is_cancelled = bool(shop_order.get("cancelled_at"))
-    payment_status = "paid" if financial_status == "paid" else "unpaid"
+    payment_status = "paid" if financial_status == "paid" else "refunded" if financial_status in {"refunded", "partially_refunded"} else "unpaid"
     order_status = "cancelled" if is_cancelled else "fulfilled" if fulfillment_status == "fulfilled" else "pending"
     customer = shop_order.get("customer") or {}
     customer_name = " ".join(filter(None, [customer.get("first_name"), customer.get("last_name")])) or "Shopify customer"
@@ -1317,7 +1317,7 @@ def create_stripe_checkout(order_id: int, membership: Membership = Depends(requi
         fields.append(("customer_email", order.customer_email))
     try:
         response = httpx.post("https://api.stripe.com/v1/checkout/sessions", data=fields,
-            auth=(secret, ""), headers={"Idempotency-Key": f"shopgenius-order-{order.id}"}, timeout=20.0)
+            auth=(secret, ""), headers={"Idempotency-Key": f"shopgenius-order-{order.id}-{secrets.token_hex(8)}"}, timeout=20.0)
         response.raise_for_status()
         session_data = response.json()
     except (httpx.HTTPError, ValueError) as exc:
@@ -1345,7 +1345,7 @@ async def stripe_payment_webhook(request: Request, stripe_signature: str | None 
         raise HTTPException(status_code=400, detail="Invalid webhook payload.")
     event_type = event.get("type")
     session_data = (event.get("data") or {}).get("object") or {}
-    if event_type in {"checkout.session.completed", "checkout.session.expired"}:
+    if event_type in {"checkout.session.completed", "checkout.session.expired", "checkout.session.async_payment_failed"}:
         metadata = session_data.get("metadata") or {}
         try:
             order_id, workspace_id = int(metadata.get("order_id", "")), int(metadata.get("workspace_id", ""))
@@ -1359,8 +1359,10 @@ async def stripe_payment_webhook(request: Request, stripe_signature: str | None 
                     raise HTTPException(status_code=400, detail="Stripe amount or currency does not match this order.")
                 order.payment_status = "paid"
                 order.paid_at = datetime.now(timezone.utc)
-            elif event_type == "checkout.session.expired" and order.payment_status != "paid":
+            elif event_type in {"checkout.session.expired", "checkout.session.async_payment_failed"} and order.payment_status != "paid":
                 order.payment_status = "failed"
+                order.stripe_session_id = None
+                order.stripe_checkout_url = None
             db.commit()
     return {"received": True}
 
