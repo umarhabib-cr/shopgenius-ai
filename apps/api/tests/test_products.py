@@ -151,3 +151,61 @@ def test_products_crud_and_workspace_scoped_summary(client):
 
     assert client.delete(f"/api/v1/products/{product_id}", headers=headers).status_code == 204
     assert client.get(f"/api/v1/products/{product_id}", headers=headers).status_code == 404
+
+
+
+def test_product_pagination_and_category_filter(client):
+    account = register(client, "pages@example.com", "Paged Store")
+    headers = auth(account["access_token"])
+    for index in range(3):
+        response = client.post(
+            "/api/v1/products",
+            headers=headers,
+            json={"name": f"Paged Item {index}", "sku": f"PAGE-{index}", "category": "Books" if index < 2 else "Games", "price": "4.50", "stock": index},
+        )
+        assert response.status_code == 201
+
+    first_page = client.get("/api/v1/products?page=1&page_size=2", headers=headers)
+    assert first_page.status_code == 200
+    assert len(first_page.json()) == 2
+    assert first_page.headers["X-Total-Count"] == "3"
+
+    books = client.get("/api/v1/products?category=Books", headers=headers)
+    assert books.status_code == 200
+    assert len(books.json()) == 2
+    assert client.get("/api/v1/products?page=0", headers=headers).status_code == 422
+
+
+def test_csv_import_export_is_workspace_scoped(client):
+    first = register(client, "csv-owner@example.com", "CSV Store")
+    second = register(client, "csv-other@example.com", "Other CSV Store")
+    headers = auth(first["access_token"])
+    imported = client.post(
+        "/api/v1/products/import.csv",
+        headers=headers,
+        files={"file": ("catalog.csv", "name,sku,price,stock,category\\nCSV Item,CSV-001,8.99,6,Office\\nCSV Item 2,CSV-002,3.50,2,Office", "text/csv")},
+    )
+    assert imported.status_code == 200
+    assert imported.json()["created"] == 2
+    exported = client.get("/api/v1/products/export.csv", headers=headers)
+    assert exported.status_code == 200
+    assert "CSV-001" in exported.text
+    other_export = client.get("/api/v1/products/export.csv", headers=auth(second["access_token"]))
+    assert other_export.status_code == 200
+    assert "CSV-001" not in other_export.text
+
+
+def test_image_upload_rejects_unsupported_file(client):
+    account = register(client, "image-owner@example.com", "Image Store")
+    headers = auth(account["access_token"])
+    product = client.post(
+        "/api/v1/products",
+        headers=headers,
+        json={"name": "Image Product", "sku": "IMG-001", "price": "2.00", "stock": 1},
+    ).json()
+    response = client.post(
+        f"/api/v1/products/{product['id']}/image",
+        headers=headers,
+        files={"file": ("bad.txt", b"not an image", "text/plain")},
+    )
+    assert response.status_code == 415
