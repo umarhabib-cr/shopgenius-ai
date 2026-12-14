@@ -115,11 +115,13 @@ class WorkspaceInvitation(Base):
 
 class Order(Base):
     __tablename__ = "orders"
-    __table_args__ = (UniqueConstraint("workspace_id", "order_number", name="uq_workspace_order_number"),)
+    __table_args__ = (UniqueConstraint("workspace_id", "order_number", name="uq_workspace_order_number"), UniqueConstraint("workspace_id", "external_order_id", name="uq_workspace_external_order_id"))
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
     order_number: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(30), nullable=False, default="manual")
+    external_order_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     customer_name: Mapped[str] = mapped_column(String(160), nullable=False)
     customer_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
