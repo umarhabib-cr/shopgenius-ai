@@ -805,7 +805,21 @@ def dashboard_summary(membership: Membership = Depends(get_current_membership), 
     total_units = db.scalar(select(func.coalesce(func.sum(Product.stock), 0)).where(scope)) or 0
     inventory_value = db.scalar(select(func.coalesce(func.sum(Product.price * Product.stock), 0)).where(scope)) or 0
     low_stock = db.scalar(select(func.count(Product.id)).where(scope, Product.stock < 5)) or 0
-    return {"total_products": total_products, "total_units": total_units, "inventory_value": str(inventory_value), "low_stock_products": low_stock}
+    order_scope = Order.workspace_id == membership.workspace_id
+    total_orders = db.scalar(select(func.count(Order.id)).where(order_scope)) or 0
+    pending_orders = db.scalar(select(func.count(Order.id)).where(order_scope, Order.status == "pending")) or 0
+    cancelled_orders = db.scalar(select(func.count(Order.id)).where(order_scope, Order.status == "cancelled")) or 0
+    fulfilled_revenue = db.scalar(select(func.coalesce(func.sum(Order.subtotal), 0)).where(order_scope, Order.status == "fulfilled")) or 0
+    return {
+        "total_products": total_products,
+        "total_units": total_units,
+        "inventory_value": str(inventory_value),
+        "low_stock_products": low_stock,
+        "total_orders": total_orders,
+        "pending_orders": pending_orders,
+        "cancelled_orders": cancelled_orders,
+        "fulfilled_revenue": str(fulfilled_revenue),
+    }
 
 
 @app.get("/api/v1/products/{product_id}/variants", response_model=list[VariantRead], tags=["Product Variants"])
