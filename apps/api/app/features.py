@@ -752,3 +752,75 @@ def operations_metrics(membership: Membership = Depends(require_manager)):
             "rate_limited_since_process_start": _request_counts["limited"],
             "rate_limiter": "process_local",
             "note": "Use a distributed edge/API-gateway limiter and external monitoring for multi-replica production."}
+
+
+class AIRecommendationInput(BaseModel):
+    query: str = Field(min_length=2, max_length=300)
+    category: str | None = Field(default=None, max_length=120)
+    max_price: Decimal | None = Field(default=None, gt=0)
+    limit: int = Field(default=6, ge=1, le=20)
+
+
+@app.post("/api/v1/assistant/ai-recommendations", tags=["Shopping Assistant"])
+async def ai_ranked_recommendations(payload: AIRecommendationInput,
+                                    membership: Membership = Depends(get_current_membership),
+                                    db: Session = Depends(get_db)):
+    products = db.scalars(select(Product).where(Product.workspace_id == membership.workspace_id)).all()
+    terms = [term for term in re.findall(r"[a-z0-9]+", payload.query.lower()) if len(term) > 2]
+    candidates = []
+    for product in products:
+        if payload.category and product.category.lower() != payload.category.lower():
+            continue
+        if payload.max_price is not None and product.price > payload.max_price:
+            continue
+        searchable = (product.name + " " + product.category + " " + product.sku + " " + (product.description or "")).lower()
+        score = sum(4 if term in product.name.lower() else 2 if term in product.category.lower() else 1
+                    for term in terms if term in searchable)
+        if score:
+            candidates.append((score, product))
+    candidates.sort(key=lambda item: (-item[0], item[1].price, item[1].name.lower()))
+    base = [{"product": p, "relevance_score": score,
+             "reasons": ["Matched your search terms.", "Currently in stock." if p.stock else "Currently out of stock."]}
+            for score, p in candidates]
+    provider = os.getenv("AI_PROVIDER", "none").lower()
+    method = "workspace_scoped_keyword_retrieval"
+    if base and provider in {"openai", "gemini"}:
+        facts = [{"id": item["product"].id, "name": item["product"].name,
+                  "category": item["product"].category, "price": str(item["product"].price),
+                  "stock": item["product"].stock,
+                  "description": (item["product"].description or "")[:400]} for item in base[:30]]
+        prompt = ("Rank only the supplied catalogue candidates for this shopper. Return strict JSON with "
+                  "ranked_ids (IDs in best-first order) and reasons (object keyed by ID string). "
+                  "Never invent products, IDs, specifications, prices or stock. "
+                  "Query: " + payload.query + ". Candidates: " + json.dumps(facts))
+        try:
+            raw, provider_name = await generate_ai_text_for_support(prompt)
+            cleaned = raw.strip().strip(chr(96)).strip()
+            if cleaned.lower().startswith("json"):
+                cleaned = cleaned[4:].strip()
+            parsed = json.loads(cleaned)
+            by_id = {item["product"].id: item for item in base[:30]}
+            ranked, seen = [], set()
+            reason_map = parsed.get("reasons") or {}
+            for raw_id in parsed.get("ranked_ids", []):
+                try:
+                    product_id = int(raw_id)
+                except (TypeError, ValueError):
+                    continue
+                if product_id in by_id and product_id not in seen:
+                    item = by_id[product_id]
+                    reason = reason_map.get(str(product_id))
+                    if isinstance(reason, str) and reason.strip():
+                        item = {**item, "reasons": [reason[:240], "AI-ranked from verified catalogue candidates."]}
+                    ranked.append(item)
+                    seen.add(product_id)
+            if ranked:
+                base = ranked + [item for item in base[:30] if item["product"].id not in seen]
+                method = "workspace_scoped_ai_reranking"
+        except (ValueError, TypeError, KeyError, HTTPException):
+            pass
+    return {"recommendations": [{"product": item["product"], "relevance_score": item["relevance_score"],
+                                  "reasons": item["reasons"]} for item in base[:payload.limit]],
+            "method": method}
+
+
