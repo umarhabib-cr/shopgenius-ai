@@ -16,7 +16,7 @@ type Product = {
   created_at: string;
   image_url: string | null;
 };
-type Summary = { total_products: number; total_units: number; inventory_value: string; low_stock_products: number; total_orders: number; pending_orders: number; cancelled_orders: number; fulfilled_revenue: string };
+type Summary = { total_products: number; total_units: number; inventory_value: string; low_stock_products: number; total_orders: number; pending_orders: number; cancelled_orders: number; fulfilled_revenue: string; paid_orders: number; paid_revenue: string };
 type Review = { id: number; product_id: number | null; reviewer_name: string; rating: number; title: string; body: string; sentiment: "positive" | "neutral" | "negative"; source: string; created_at: string };
 type ReviewInsights = { total_reviews: number; average_rating: number; sentiment: { positive: number; neutral: number; negative: number }; top_positive_themes: { term: string; mentions: number }[]; top_negative_themes: { term: string; mentions: number }[]; sentiment_method: string };
 type Recommendation = { product: Product; relevance_score: number; reasons: string[] };
@@ -50,7 +50,7 @@ export default function Home() {
   const [resetPassword, setResetPassword] = useState("");
   const [verifyToken, setVerifyToken] = useState("");
   const [authForm, setAuthForm] = useState({ email: "", password: "", full_name: "", workspace_name: "" });
-  const [summary, setSummary] = useState<Summary>({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0, total_orders: 0, pending_orders: 0, cancelled_orders: 0, fulfilled_revenue: "0" });
+  const [summary, setSummary] = useState<Summary>({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0, total_orders: 0, pending_orders: 0, cancelled_orders: 0, fulfilled_revenue: "0", paid_orders: 0, paid_revenue: "0" });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -503,7 +503,7 @@ export default function Home() {
       <div className="flex flex-wrap items-end justify-between gap-5"><div><p className="text-xs font-semibold tracking-[.22em] text-[var(--muted)]">OVERVIEW</p><h1 className="mt-3 text-3xl font-semibold tracking-tight md:text-4xl">Your store, at a glance.</h1><p className="mt-2 text-sm text-[var(--muted)]">Manage your catalogue and keep an eye on inventory.</p></div><a href="http://localhost:8000/docs" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm text-[var(--accent)]">API docs <ArrowUpRight size={15} /></a></div>
 
       <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {[["PRODUCTS", summary.total_products.toLocaleString()], ["UNITS IN STOCK", summary.total_units.toLocaleString()], ["INVENTORY VALUE", currency.format(Number(summary.inventory_value))], ["LOW STOCK ITEMS", summary.low_stock_products.toLocaleString()], ["TOTAL ORDERS", summary.total_orders.toLocaleString()], ["PENDING ORDERS", summary.pending_orders.toLocaleString()], ["CANCELLED ORDERS", summary.cancelled_orders.toLocaleString()], ["FULFILLED REVENUE", currency.format(Number(summary.fulfilled_revenue))]].map(([label, value]) => <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><p className="text-[10px] tracking-[.18em] text-[var(--muted)]">{label}</p><p className="mt-3 text-2xl font-semibold tabular-nums">{value}</p></div>)}
+        {[["PRODUCTS", summary.total_products.toLocaleString()], ["UNITS IN STOCK", summary.total_units.toLocaleString()], ["INVENTORY VALUE", currency.format(Number(summary.inventory_value))], ["LOW STOCK ITEMS", summary.low_stock_products.toLocaleString()], ["TOTAL ORDERS", summary.total_orders.toLocaleString()], ["PENDING ORDERS", summary.pending_orders.toLocaleString()], ["CANCELLED ORDERS", summary.cancelled_orders.toLocaleString()], ["PAID ORDERS", summary.paid_orders.toLocaleString()], ["PAID REVENUE", currency.format(Number(summary.paid_revenue))]].map(([label, value]) => <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><p className="text-[10px] tracking-[.18em] text-[var(--muted)]">{label}</p><p className="mt-3 text-2xl font-semibold tabular-nums">{value}</p></div>)}
       </div>
 
       <div className="mt-10 rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
