@@ -675,3 +675,22 @@ def test_password_reset_unknown_email_does_not_reveal_account(client):
     response = client.post("/api/v1/auth/password-reset/request", json={"email": "missing@example.com"})
     assert response.status_code == 200
     assert "development_token" not in response.json()
+
+
+def test_stripe_checkout_requires_credentials_and_webhook_rejects_bad_signature(client, monkeypatch):
+    account = register(client, "stripe@example.com", "Stripe Workspace")
+    headers = auth(account["access_token"])
+    product = client.post("/api/v1/products", headers=headers, json={
+        "name": "Checkout Product", "sku": "CHECKOUT-001", "price": "19.99", "stock": 3
+    }).json()
+    order = client.post("/api/v1/orders", headers=headers, json={
+        "customer_name": "Checkout Customer", "customer_email": "checkout@example.com",
+        "items": [{"product_id": product["id"], "quantity": 1}],
+    }).json()
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    checkout = client.post(f"/api/v1/orders/{order['id']}/checkout", headers=headers)
+    assert checkout.status_code == 503
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_secret")
+    invalid = client.post("/api/v1/payments/stripe/webhook", content=b'{"type":"checkout.session.completed"}',
+        headers={"Stripe-Signature": "t=1,v1=invalid"})
+    assert invalid.status_code == 400
