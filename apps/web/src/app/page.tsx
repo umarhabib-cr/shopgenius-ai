@@ -19,6 +19,7 @@ type Product = {
 type Summary = { total_products: number; total_units: number; inventory_value: string; low_stock_products: number };
 type Review = { id: number; product_id: number | null; reviewer_name: string; rating: number; title: string; body: string; sentiment: "positive" | "neutral" | "negative"; source: string; created_at: string };
 type ReviewInsights = { total_reviews: number; average_rating: number; sentiment: { positive: number; neutral: number; negative: number }; top_positive_themes: { term: string; mentions: number }[]; top_negative_themes: { term: string; mentions: number }[]; sentiment_method: string };
+type Recommendation = { product: Product; relevance_score: number; reasons: string[] };
 const modules = [
   { icon: Boxes, title: "Product intelligence", description: "Manage your catalogue and monitor inventory in one place." },
   { icon: Sparkles, title: "AI content studio", description: "Generate product titles, descriptions and search-friendly copy." },
@@ -52,6 +53,12 @@ export default function Home() {
   const [reviewCsv, setReviewCsv] = useState<File | null>(null);
   const [reviewForm, setReviewForm] = useState({ product_id: "", reviewer_name: "", rating: "5", title: "", body: "" });
   const [reviewError, setReviewError] = useState("");
+  const [assistantQuery, setAssistantQuery] = useState("");
+  const [assistantCategory, setAssistantCategory] = useState("");
+  const [assistantBudget, setAssistantBudget] = useState("");
+  const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
+  const [assistantError, setAssistantError] = useState("");
+  const [assistantLoading, setAssistantLoading] = useState(false);
 
   useEffect(() => { const saved = window.localStorage.getItem("shopgenius_access_token"); if (saved) setToken(saved); setAuthReady(true); }, []);
 
@@ -109,6 +116,22 @@ export default function Home() {
       await loadReviewData();
     } catch (err) { setReviewError(err instanceof Error ? err.message : "Could not save review."); }
     finally { setSaving(false); }
+  }
+
+
+  async function findRecommendations(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setAssistantLoading(true); setAssistantError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/assistant/recommendations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ query: assistantQuery, category: assistantCategory || null, max_price: assistantBudget ? Number(assistantBudget) : null, limit: 6 }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || "Product discovery failed.");
+      setRecommendations(body.recommendations || []);
+    } catch (err) { setAssistantError(err instanceof Error ? err.message : "Product discovery failed."); }
+    finally { setAssistantLoading(false); }
   }
 
   async function importReviewCsv() {
@@ -259,6 +282,20 @@ export default function Home() {
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-2"><article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h3 className="text-sm font-semibold">Positive mentions</h3><div className="mt-3 flex flex-wrap gap-2">{reviewInsights?.top_positive_themes.map(item => <span key={item.term} className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs">{item.term} <span className="text-[var(--muted)]">×{item.mentions}</span></span>) || <p className="text-xs text-[var(--muted)]">No positive themes yet.</p>}</div></article><article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h3 className="text-sm font-semibold">Issues mentioned</h3><div className="mt-3 flex flex-wrap gap-2">{reviewInsights?.top_negative_themes.map(item => <span key={item.term} className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs">{item.term} <span className="text-[var(--muted)]">×{item.mentions}</span></span>) || <p className="text-xs text-[var(--muted)]">No negative themes yet.</p>}</div></article></div>
       <p className="mt-3 text-[10px] text-[var(--muted)]">Sentiment is currently a transparent keyword-and-rating baseline, not an AI model. LLM-powered summaries will be added as a separate capability.</p>
+    </section>
+
+
+    <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12">
+      <div className="mb-6"><p className="text-xs tracking-[.2em] text-[var(--muted)]">SHOPPING EXPERIENCE</p><h2 className="mt-2 text-2xl font-semibold">Product discovery assistant</h2><p className="mt-2 text-sm text-[var(--muted)]">Find relevant products from your own store catalogue using search intent, category and budget.</p></div>
+      <form onSubmit={findRecommendations} className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 md:grid-cols-[1fr_180px_150px_auto]">
+        <input required minLength={2} maxLength={300} placeholder="What are you looking for? e.g. wireless headphones" value={assistantQuery} onChange={e => setAssistantQuery(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" />
+        <select aria-label="Assistant category" value={assistantCategory} onChange={e => setAssistantCategory(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"><option value="">Any category</option>{categories.map(item => <option key={item} value={item}>{item}</option>)}</select>
+        <input type="number" min="0.01" step="0.01" placeholder="Max budget" value={assistantBudget} onChange={e => setAssistantBudget(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" />
+        <button disabled={assistantLoading} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{assistantLoading ? "Searching..." : "Find products"}</button>
+      </form>
+      {assistantError && <p role="alert" className="mt-3 text-xs text-rose-300">{assistantError}</p>}
+      {recommendations.length > 0 ? <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">{recommendations.map(item => <article key={item.product.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold">{item.product.name}</h3><p className="mt-1 text-xs text-[var(--muted)]">{item.product.category} · {item.product.sku}</p></div><span className="rounded-md border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--muted)]">Match {item.relevance_score}</span></div><p className="mt-3 text-lg font-semibold tabular-nums">{currency.format(Number(item.product.price))}</p><ul className="mt-2 space-y-1">{item.reasons.map(reason => <li key={reason} className="text-xs leading-5 text-[var(--muted)]">• {reason}</li>)}</ul></article>)}</div> : assistantQuery && !assistantLoading && <p className="mt-4 text-sm text-[var(--muted)]">No recommendations yet. Submit a search to discover matching catalogue items.</p>}
+      <p className="mt-3 text-[10px] text-[var(--muted)]">Current version uses transparent keyword-based catalogue retrieval. It is not yet an LLM chat assistant.</p>
     </section>
 
     <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12"><div className="mb-7"><p className="text-xs tracking-[.2em] text-[var(--muted)]">COMING MODULES</p><h2 className="mt-2 text-2xl font-semibold">Intelligence beyond inventory.</h2></div><div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">{modules.map(({ icon: Icon, title, description }) => <article key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><Icon size={20} className="text-[var(--accent)]" /><h3 className="mt-4 text-sm font-medium">{title}</h3><p className="mt-2 text-xs leading-6 text-[var(--muted)]">{description}</p></article>)}</div></section>
