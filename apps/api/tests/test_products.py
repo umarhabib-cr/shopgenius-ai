@@ -393,3 +393,38 @@ def test_ai_content_requires_existing_workspace_product_and_configured_provider(
     assert response.status_code == 503
     missing = client.post("/api/v1/ai/content", headers=headers, json={"product_id": 99999})
     assert missing.status_code == 404
+
+
+
+def test_workspace_header_selects_only_a_membership_the_user_owns(client):
+    account = register(client, "workspace-switch@example.com", "Primary Workspace")
+    token = account["access_token"]
+    primary_id = account["workspace"]["id"]
+    db = main.SessionLocal()
+    try:
+        second = main.Workspace(name="Second Workspace", slug="second-workspace-test")
+        db.add(second)
+        db.flush()
+        db.add(main.Membership(user_id=account["user"]["id"], workspace_id=second.id, role="admin"))
+        db.commit()
+        second_id = second.id
+    finally:
+        db.close()
+
+    primary_product = client.post("/api/v1/products", headers=auth(token), json={
+        "name": "Primary Item", "sku": "PRIMARY-1", "price": "10.00", "stock": 1
+    })
+    second_headers = {**auth(token), "X-Workspace-ID": str(second_id)}
+    second_product = client.post("/api/v1/products", headers=second_headers, json={
+        "name": "Second Item", "sku": "SECOND-1", "price": "20.00", "stock": 2
+    })
+    assert primary_product.status_code == 201
+    assert second_product.status_code == 201
+    assert client.get("/api/v1/products", headers=second_headers).json()[0]["sku"] == "SECOND-1"
+    assert client.get("/api/v1/products", headers=auth(token)).json()[0]["sku"] == "PRIMARY-1"
+
+    outsider = register(client, "workspace-outsider@example.com", "Outsider Workspace")
+    forbidden = client.get("/api/v1/products", headers={
+        **auth(token), "X-Workspace-ID": str(outsider["workspace"]["id"])
+    })
+    assert forbidden.status_code == 403
