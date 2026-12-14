@@ -28,6 +28,7 @@ def client():
 
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as test_client:
+        test_client.testing_session = TestingSession
         yield test_client
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
@@ -400,8 +401,7 @@ def test_ai_content_requires_existing_workspace_product_and_configured_provider(
 def test_workspace_header_selects_only_a_membership_the_user_owns(client):
     account = register(client, "workspace-switch@example.com", "Primary Workspace")
     token = account["access_token"]
-    primary_id = account["workspace"]["id"]
-    db = main.SessionLocal()
+    db = client.testing_session()
     try:
         second = main.Workspace(name="Second Workspace", slug="second-workspace-test")
         db.add(second)
