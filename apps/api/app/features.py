@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from .models import (
     ContentDraft, Membership, Order, OrderItem, Product, RefundRecord,
-    Shipment, StoreCart, StoreCartItem, StorePolicy, StorefrontSettings,
+    Shipment, ShopifyConnection, StoreCart, StoreCartItem, StorePolicy, StorefrontSettings,
     SupportConversation, SupportConversationMessage, Workspace,
 )
 from .main import (
@@ -610,8 +610,7 @@ def list_refunds(order_id: int, membership: Membership = Depends(get_current_mem
 # Shopify inventory write-back requires the explicit write_inventory OAuth scope.
 @app.post("/api/v1/integrations/shopify/push-inventory", tags=["Integrations"])
 def push_shopify_inventory(membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
-    connection = db.scalar(select(__import__("app.models", fromlist=["ShopifyConnection"]).ShopifyConnection).where(
-        __import__("app.models", fromlist=["ShopifyConnection"]).ShopifyConnection.workspace_id == membership.workspace_id))
+    connection = db.scalar(select(ShopifyConnection).where(ShopifyConnection.workspace_id == membership.workspace_id))
     if not connection:
         raise HTTPException(status_code=409, detail="Connect a Shopify store first.")
     try:
