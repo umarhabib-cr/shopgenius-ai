@@ -1179,7 +1179,7 @@ def shopify_callback(request: Request, db: Session = Depends(get_db)):
                 headers={"X-Shopify-Access-Token": access_token},
                 json={"webhook": {"topic": topic, "address": webhook_url, "format": "json"}},
                 timeout=15.0)
-            if hook_response.status_code not in {200, 201, 422}:
+            if hook_response.status_code not in {200, 201}:
                 webhooks_registered = False
         except httpx.HTTPError:
             webhooks_registered = False
