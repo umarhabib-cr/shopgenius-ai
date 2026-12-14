@@ -108,6 +108,8 @@ The API requires a bearer access token for workspace data:
 - `GET /api/v1/auth/me` — retrieve the authenticated user and current workspace.
 - `GET /api/v1/workspaces` — list workspaces the user belongs to.
 
+To switch the active workspace, send its ID in the `X-Workspace-ID` header on workspace-scoped API requests. The API verifies membership on every request and returns `403` for workspaces the authenticated user does not belong to. The dashboard remembers the selected workspace locally and applies this header to catalogue, review, AI and inventory requests.
+
 Send the token as `Authorization: Bearer <access_token>` for product and dashboard requests. Passwords are hashed with Argon2. New users receive the `owner` role in their newly created workspace. Product records and summary queries are scoped to that workspace.
 
 Before deployment, set a long, random `JWT_SECRET_KEY`, configure `CORS_ORIGINS` to your actual frontend origin(s), and serve the app over HTTPS. Access tokens currently expire after the configured `ACCESS_TOKEN_MINUTES`; refresh-token rotation, password reset, email verification, team invitations and workspace switching are not implemented yet.
@@ -170,4 +172,4 @@ The initial baseline creates missing tables from the current ORM metadata. It do
 
 ## Current scope and production readiness
 
-This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication, variants, review ingestion/insights, product discovery, configurable AI copy generation and catalogue-grounded support are implemented. Shopify OAuth/sync, payments, order management, email delivery, password recovery, refresh-token rotation, team invitations, workspace switching, semantic review intelligence, support conversation history and a full analytics suite remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
+This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication, variants, review ingestion/insights, product discovery, configurable AI copy generation and catalogue-grounded support are implemented. Shopify OAuth/sync, payments, order management, email delivery, password recovery, refresh-token rotation, team invitations, semantic review intelligence, support conversation history and a full analytics suite remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
