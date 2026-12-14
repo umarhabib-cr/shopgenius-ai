@@ -23,6 +23,7 @@ type Recommendation = { product: Product; relevance_score: number; reasons: stri
 type Workspace = { id: number; name: string; slug: string; role: string };
 type PendingInvitation = { id: number; invited_email: string; role: string; expires_at: string };
 type ShopifyStatus = { connected: boolean; shop_domain: string | null; last_synced_at: string | null; configured: boolean };
+type SalesAnalytics = { period_days: number; daily_revenue: { date: string; revenue: string }[]; top_products: { name: string; units_sold: number; revenue: string }[] };
 type StoreOrder = { id: number; order_number: string; source: string; customer_name: string; customer_email: string | null; status: "pending" | "fulfilled" | "cancelled"; payment_status: "unpaid" | "checkout_pending" | "paid" | "failed"; stripe_checkout_url?: string | null; subtotal: string; created_at: string; items: { id: number; product_name: string; sku: string; quantity: number; unit_price: string; line_total: string }[] };
 const modules = [
   { icon: ChartNoAxesCombined, title: "Advanced analytics", description: "Sales, revenue, conversion and customer cohort reporting once order data is connected." },
@@ -50,6 +51,7 @@ export default function Home() {
   const [resetPassword, setResetPassword] = useState("");
   const [verifyToken, setVerifyToken] = useState("");
   const [authForm, setAuthForm] = useState({ email: "", password: "", full_name: "", workspace_name: "" });
+  const [analytics, setAnalytics] = useState<SalesAnalytics>({ period_days: 30, daily_revenue: [], top_products: [] });
   const [summary, setSummary] = useState<Summary>({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0, total_orders: 0, pending_orders: 0, cancelled_orders: 0, fulfilled_revenue: "0", paid_orders: 0, paid_revenue: "0" });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -151,6 +153,18 @@ export default function Home() {
   }, [search, category, page, token, selectedWorkspaceId]);
 
   useEffect(() => { if (authReady && token) void loadData(); }, [authReady, token, loadData]);
+
+  const loadAnalytics = useCallback(async () => {
+    if (!token) return;
+    try {
+      const response = await apiFetch(`${API_URL}/api/v1/dashboard/analytics`, { headers: requestHeaders(), cache: "no-store" });
+      if (response.ok) setAnalytics(await response.json());
+    } catch { /* Analytics can be refreshed independently from the catalogue. */ }
+  }, [token, selectedWorkspaceId]);
+
+  useEffect(() => { if (authReady && token) void loadAnalytics(); }, [authReady, token, loadAnalytics]);
+
+
   const loadReviewData = useCallback(async () => {
     if (!token) return;
     try {
@@ -540,6 +554,18 @@ export default function Home() {
       <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[["PRODUCTS", summary.total_products.toLocaleString()], ["UNITS IN STOCK", summary.total_units.toLocaleString()], ["INVENTORY VALUE", currency.format(Number(summary.inventory_value))], ["LOW STOCK ITEMS", summary.low_stock_products.toLocaleString()], ["TOTAL ORDERS", summary.total_orders.toLocaleString()], ["PENDING ORDERS", summary.pending_orders.toLocaleString()], ["CANCELLED ORDERS", summary.cancelled_orders.toLocaleString()], ["PAID ORDERS", summary.paid_orders.toLocaleString()], ["PAID REVENUE", currency.format(Number(summary.paid_revenue))]].map(([label, value]) => <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><p className="text-[10px] tracking-[.18em] text-[var(--muted)]">{label}</p><p className="mt-3 text-2xl font-semibold tabular-nums">{value}</p></div>)}
       </div>
+
+
+      <section className="mt-8 grid gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+          <div className="mb-4"><h2 className="font-semibold">Paid revenue trend</h2><p className="mt-1 text-xs text-[var(--muted)]">Daily confirmed payments · last 30 days</p></div>
+          {analytics.daily_revenue.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted)]">No confirmed payments in this period yet.</p> : <div className="space-y-3">{analytics.daily_revenue.map(day => { const max = Math.max(...analytics.daily_revenue.map(item => Number(item.revenue)), 1); return <div key={day.date} className="grid grid-cols-[82px_1fr_auto] items-center gap-3 text-xs"><span className="text-[var(--muted)]">{day.date.slice(5)}</span><div className="h-2 overflow-hidden rounded-full bg-[var(--background)]"><div className="h-full rounded-full bg-[var(--foreground)]" style={{ width: `${Math.max(2, Number(day.revenue) / max * 100)}%` }} /></div><span className="tabular-nums">{currency.format(Number(day.revenue))}</span></div>; })}</div>}
+        </div>
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+          <div className="mb-4"><h2 className="font-semibold">Top-selling products</h2><p className="mt-1 text-xs text-[var(--muted)]">Ranked by confirmed paid revenue</p></div>
+          {analytics.top_products.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted)]">No paid product sales yet.</p> : <div className="space-y-4">{analytics.top_products.map((product, index) => <div key={product.name} className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="truncate text-sm"><span className="mr-2 text-xs text-[var(--muted)]">{index + 1}.</span>{product.name}</p><p className="mt-1 text-xs text-[var(--muted)]">{product.units_sold} units sold</p></div><p className="shrink-0 text-sm font-semibold tabular-nums">{currency.format(Number(product.revenue))}</p></div>)}</div>}
+        </div>
+      </section>
 
       <div className="mt-10 rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] p-5"><div><h2 className="font-semibold">Product catalogue</h2><p className="mt-1 text-xs text-[var(--muted)]">Create and manage your store products.</p></div><button onClick={() => { setEditingId(null); setForm({ name: "", sku: "", category: "General", price: "", stock: "0", description: "" }); setShowForm(!showForm); }} className="inline-flex items-center gap-2 rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black"><PackagePlus size={16} /> Add product</button></div>
