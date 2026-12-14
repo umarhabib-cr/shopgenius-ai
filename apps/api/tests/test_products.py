@@ -694,3 +694,31 @@ def test_stripe_checkout_requires_credentials_and_webhook_rejects_bad_signature(
     invalid = client.post("/api/v1/payments/stripe/webhook", content=b'{"type":"checkout.session.completed"}',
         headers={"Stripe-Signature": "t=1,v1=invalid"})
     assert invalid.status_code == 400
+
+
+def test_shopify_connect_requires_credentials_and_valid_shop_domain(client, monkeypatch):
+    account = register(client, "shopify@example.com", "Shopify Workspace")
+    headers = auth(account["access_token"])
+    monkeypatch.delenv("SHOPIFY_API_KEY", raising=False)
+    monkeypatch.delenv("SHOPIFY_API_SECRET", raising=False)
+    status_response = client.get("/api/v1/integrations/shopify/status", headers=headers)
+    assert status_response.status_code == 200
+    assert status_response.json()["connected"] is False
+    missing = client.get("/api/v1/integrations/shopify/connect?shop=store.myshopify.com", headers=headers)
+    assert missing.status_code == 503
+    monkeypatch.setenv("SHOPIFY_API_KEY", "test-key")
+    monkeypatch.setenv("SHOPIFY_API_SECRET", "test-secret")
+    monkeypatch.setenv("APP_URL", "https://api.example.com")
+    invalid = client.get("/api/v1/integrations/shopify/connect?shop=not-a-shop.example", headers=headers)
+    assert invalid.status_code == 422
+    valid = client.get("/api/v1/integrations/shopify/connect?shop=demo-store.myshopify.com", headers=headers)
+    assert valid.status_code == 200
+    assert valid.json()["authorization_url"].startswith("https://demo-store.myshopify.com/admin/oauth/authorize")
+
+
+def test_shopify_webhook_rejects_invalid_hmac(client, monkeypatch):
+    monkeypatch.setenv("SHOPIFY_API_SECRET", "test-secret")
+    response = client.post("/api/v1/integrations/shopify/webhook", content=b'{"id":123}',
+        headers={"X-Shopify-Hmac-Sha256": "invalid", "X-Shopify-Shop-Domain": "demo.myshopify.com",
+                 "X-Shopify-Topic": "products/update"})
+    assert response.status_code == 401
