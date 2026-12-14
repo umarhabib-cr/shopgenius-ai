@@ -22,6 +22,7 @@ type ReviewInsights = { total_reviews: number; average_rating: number; sentiment
 type Recommendation = { product: Product; relevance_score: number; reasons: string[] };
 type Workspace = { id: number; name: string; slug: string; role: string };
 type PendingInvitation = { id: number; invited_email: string; role: string; expires_at: string };
+type StoreOrder = { id: number; order_number: string; customer_name: string; customer_email: string | null; status: "pending" | "fulfilled" | "cancelled"; subtotal: string; created_at: string; items: { id: number; product_name: string; sku: string; quantity: number; unit_price: string; line_total: string }[] };
 const modules = [
   { icon: ChartNoAxesCombined, title: "Advanced analytics", description: "Sales, revenue, conversion and customer cohort reporting once order data is connected." },
   { icon: Boxes, title: "Shopify integration", description: "OAuth, catalogue sync, inventory sync and webhook processing." },
@@ -78,6 +79,10 @@ export default function Home() {
   const [supportAnswer, setSupportAnswer] = useState<{answer:string;sources:string[];provider:string} | null>(null);
   const [supportError, setSupportError] = useState("");
   const [supportLoading, setSupportLoading] = useState(false);
+  const [orders, setOrders] = useState<StoreOrder[]>([]);
+  const [orderForm, setOrderForm] = useState({ customer_name: "", customer_email: "", product_id: "", quantity: "1" });
+  const [orderError, setOrderError] = useState("");
+  const [orderSaving, setOrderSaving] = useState(false);
 
   useEffect(() => { const saved = window.localStorage.getItem("shopgenius_access_token"); const savedWorkspace = window.localStorage.getItem("shopgenius_workspace_id"); if (saved) setToken(saved); if (savedWorkspace) setSelectedWorkspaceId(savedWorkspace); setAuthReady(true); }, []);
 
@@ -252,6 +257,37 @@ export default function Home() {
     else setPendingInvitations([]);
   }
 
+
+  const loadOrders = useCallback(async () => {
+    if (!token) return;
+    try {
+      const response = await fetch(`${API_URL}/api/v1/orders?page=1&page_size=20`, { headers: requestHeaders(), cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load orders.");
+      setOrders(await response.json()); setOrderError("");
+    } catch (err) { setOrderError(err instanceof Error ? err.message : "Could not load orders."); }
+  }, [token, selectedWorkspaceId]);
+
+  useEffect(() => { if (authReady && token) void loadOrders(); }, [authReady, token, loadOrders]);
+
+  async function createOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setOrderSaving(true); setOrderError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/orders`, { method: "POST", headers: requestHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ customer_name: orderForm.customer_name, customer_email: orderForm.customer_email || null, items: [{ product_id: Number(orderForm.product_id), quantity: Number(orderForm.quantity) }] }) });
+      const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Could not create order.");
+      setOrderForm({ customer_name: "", customer_email: "", product_id: "", quantity: "1" }); await Promise.all([loadOrders(), loadData()]);
+    } catch (err) { setOrderError(err instanceof Error ? err.message : "Could not create order."); }
+    finally { setOrderSaving(false); }
+  }
+
+  async function changeOrderStatus(orderId: number, nextStatus: "fulfilled" | "cancelled") {
+    setOrderError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/orders/${orderId}/status`, { method: "PATCH", headers: requestHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ status: nextStatus }) });
+      const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Could not update order.");
+      await Promise.all([loadOrders(), loadData()]);
+    } catch (err) { setOrderError(err instanceof Error ? err.message : "Could not update order."); }
+  }
+
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError("");
     try {
@@ -420,6 +456,14 @@ export default function Home() {
       {supportAnswer && <article className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><p className="whitespace-pre-wrap text-sm leading-6">{supportAnswer.answer}</p><p className="mt-3 text-[10px] text-[var(--muted)]">Source SKUs: {supportAnswer.sources.join(", ") || "No catalogue match"} · {supportAnswer.provider}</p></article>}
     </section>
 
+
+
+    <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs tracking-[.2em] text-[var(--muted)]">ORDER MANAGEMENT</p><h2 className="mt-2 text-2xl font-semibold">Store orders</h2><p className="mt-2 text-sm text-[var(--muted)]">Create manual orders, reserve stock and track fulfilment. Payments and shipping are not connected.</p></div><button type="button" onClick={() => void loadOrders()} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Refresh orders</button></div>
+      {workspaces.find(workspace => String(workspace.id) === selectedWorkspaceId && ["owner","admin"].includes(workspace.role)) && <form onSubmit={createOrder} className="mb-5 grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 md:grid-cols-2 lg:grid-cols-5"><input required minLength={2} placeholder="Customer name" value={orderForm.customer_name} onChange={e => setOrderForm({ ...orderForm, customer_name: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><input type="email" placeholder="Customer email (optional)" value={orderForm.customer_email} onChange={e => setOrderForm({ ...orderForm, customer_email: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><select required value={orderForm.product_id} onChange={e => setOrderForm({ ...orderForm, product_id: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"><option value="">Choose product</option>{products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.sku} · {product.stock} in stock</option>)}</select><input required type="number" min="1" step="1" value={orderForm.quantity} onChange={e => setOrderForm({ ...orderForm, quantity: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><button disabled={orderSaving || products.length === 0} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{orderSaving ? "Creating..." : "Create order"}</button></form>}
+      {orderError && <p role="alert" className="mb-3 text-xs text-rose-300">{orderError}</p>}
+      <div className="space-y-3">{orders.length === 0 ? <div className="rounded-xl border border-dashed border-[var(--border)] p-7 text-center text-sm text-[var(--muted)]">No orders yet. Create a manual order to start tracking fulfilment.</div> : orders.map(order => <article key={order.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-semibold">{order.order_number} <span className="ml-2 rounded-full border border-[var(--border)] px-2 py-1 text-[10px] font-normal uppercase tracking-wide">{order.status}</span></p><p className="mt-1 text-xs text-[var(--muted)]">{order.customer_name}{order.customer_email ? ` · ${order.customer_email}` : ""} · {new Date(order.created_at).toLocaleDateString()}</p></div><p className="text-sm font-semibold tabular-nums">{currency.format(Number(order.subtotal))}</p></div><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-[var(--muted)]">{order.items.map(item => `${item.product_name} × ${item.quantity}`).join(" · ")}</p>{order.status === "pending" && workspaces.find(workspace => String(workspace.id) === selectedWorkspaceId && ["owner","admin"].includes(workspace.role)) && <div className="flex gap-2"><button type="button" onClick={() => void changeOrderStatus(order.id, "fulfilled")} className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs">Mark fulfilled</button><button type="button" onClick={() => { if (window.confirm("Cancel this order and restore its reserved stock?")) void changeOrderStatus(order.id, "cancelled"); }} className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-rose-300">Cancel</button></div>}</div></article>)}</div>
+    </section>
 
     <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-10">
       <div className="mb-5"><p className="text-xs tracking-[.2em] text-[var(--muted)]">TEAM ACCESS</p><h2 className="mt-2 text-xl font-semibold">Invite teammates</h2><p className="mt-2 text-sm text-[var(--muted)]">Owners and admins can issue seven-day, single-use invitation tokens. Email delivery is not configured, so share tokens privately.</p></div>
