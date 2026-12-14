@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { FormEvent, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
@@ -110,7 +109,7 @@ export default function PublicStorePage() {
   const money = (value:string) => new Intl.NumberFormat(undefined,{style:"currency",currency:store?.currency || "USD"}).format(Number(value));
 
   if (loading) return <main className="min-h-screen bg-[#090a0c] p-10 text-[#d8dadd]">Loading storefront…</main>;
-  if (!store) return <main className="min-h-screen bg-[#090a0c] p-10 text-[#d8dadd]"><h1 className="text-2xl">Store unavailable</h1><p className="mt-3 text-sm text-[#92979f]">{error}</p><a className="mt-5 inline-block underline" href="/">Back to ShopGenius AI</a></main>;
+  if (!store) return <main className="min-h-screen bg-[#090a0c] p-10 text-[#d8dadd]"><h1 className="text-2xl">Store unavailable</h1><p className="mt-3 text-sm text-[#92979f]">{error}</p><Link href="/" className="mt-5 inline-block underline">Back to ShopGenius AI</Link></main>;
 
   return <main className="min-h-screen bg-[#090a0c] text-[#e6e7e9]">
     <header className="border-b border-[#272a30] bg-[#101216]"><div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
