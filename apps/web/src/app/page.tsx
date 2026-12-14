@@ -349,7 +349,7 @@ export default function Home() {
       const orderBody = await orderResponse.json();
       if (!orderResponse.ok) throw new Error(orderBody.detail || "Products synced, but Shopify order sync failed.");
       setShopifyError(`Synced ${body.synced_variants} product variants and ${orderBody.synced_orders} orders from ${body.shop_domain}.`);
-      await Promise.all([loadShopifyStatus(), loadData(), loadOrders()]);
+      await Promise.all([loadShopifyStatus(), loadData(), loadOrders(), loadAnalytics()]);
     } catch (err) { setShopifyError(err instanceof Error ? err.message : "Shopify sync failed."); }
     finally { setShopifyBusy(false); }
   }
