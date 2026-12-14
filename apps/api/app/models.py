@@ -76,3 +76,21 @@ class ProductVariant(Base):
     stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     attributes: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     product: Mapped[Product] = relationship(back_populates="variants")
+
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+    __table_args__ = (UniqueConstraint("workspace_id", "external_id", name="uq_workspace_review_external_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True)
+    external_id: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    reviewer_name: Mapped[str] = mapped_column(String(160), nullable=False, default="Anonymous")
+    rating: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False, default="")
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(80), nullable=False, default="manual")
+    sentiment: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
