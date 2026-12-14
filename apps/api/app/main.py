@@ -661,6 +661,7 @@ async def import_reviews_csv(
     if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
         raise HTTPException(status_code=400, detail="CSV must include rating and body columns.")
     created, skipped, errors = 0, 0, []
+    seen_external_ids: set[str] = set()
     for line, row in enumerate(reader, start=2):
         try:
             rating = int(row.get("rating", ""))
@@ -670,11 +671,13 @@ async def import_reviews_csv(
             if len(body) < 3 or len(body) > 10000:
                 raise ValueError("body must contain 3 to 10000 characters")
             external_id = (row.get("external_id") or "").strip() or None
-            if external_id and db.scalar(select(Review.id).where(
+            if external_id and (external_id in seen_external_ids or db.scalar(select(Review.id).where(
                 Review.workspace_id == membership.workspace_id, Review.external_id == external_id
-            )):
+            ))):
                 skipped += 1
                 continue
+            if external_id:
+                seen_external_ids.add(external_id)
             product_id = None
             sku = (row.get("product_sku") or "").strip()
             if sku:
