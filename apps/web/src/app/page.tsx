@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, Bot, Boxes, ChartNoAxesCombined, LoaderCircle, MessageSquareText, PackagePlus, Search, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUpRight, Bot, Boxes, ChartNoAxesCombined, LoaderCircle, MessageSquareText, PackagePlus, Pencil, Search, Sparkles, Trash2 } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -32,6 +32,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState({ name: "", sku: "", category: "General", price: "", stock: "0", description: "" });
 
   const loadData = useCallback(async () => {
@@ -54,13 +55,19 @@ export default function Home() {
 
   useEffect(() => { void loadData(); }, [loadData]);
 
+  function beginEdit(product: Product) {
+    setEditingId(product.id);
+    setForm({ name: product.name, sku: product.sku, category: product.category, price: String(product.price), stock: String(product.stock), description: product.description });
+    setShowForm(true);
+  }
+
   async function createProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
     setError("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/products`, {
-        method: "POST",
+      const response = await fetch(editingId ? `${API_URL}/api/v1/products/${editingId}` : `${API_URL}/api/v1/products`, {
+        method: editingId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...form, price: Number(form.price), stock: Number(form.stock) }),
       });
@@ -70,6 +77,7 @@ export default function Home() {
       }
       setForm({ name: "", sku: "", category: "General", price: "", stock: "0", description: "" });
       setShowForm(false);
+      setEditingId(null);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create product.");
@@ -104,7 +112,7 @@ export default function Home() {
       </div>
 
       <div className="mt-10 rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] p-5"><div><h2 className="font-semibold">Product catalogue</h2><p className="mt-1 text-xs text-[var(--muted)]">Create and manage your store products.</p></div><button onClick={() => setShowForm(!showForm)} className="inline-flex items-center gap-2 rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black"><PackagePlus size={16} /> Add product</button></div>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] p-5"><div><h2 className="font-semibold">Product catalogue</h2><p className="mt-1 text-xs text-[var(--muted)]">Create and manage your store products.</p></div><button onClick={() => { setEditingId(null); setForm({ name: "", sku: "", category: "General", price: "", stock: "0", description: "" }); setShowForm(!showForm); }} className="inline-flex items-center gap-2 rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black"><PackagePlus size={16} /> Add product</button></div>
 
         {showForm && <form onSubmit={createProduct} className="grid gap-3 border-b border-[var(--border)] p-5 sm:grid-cols-2 lg:grid-cols-3">
           <input required minLength={2} maxLength={160} placeholder="Product name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-zinc-500" />
@@ -113,12 +121,12 @@ export default function Home() {
           <input required type="number" min="0.01" step="0.01" placeholder="Price (USD)" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-zinc-500" />
           <input required type="number" min="0" step="1" placeholder="Stock quantity" value={form.stock} onChange={e => setForm({ ...form, stock: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-zinc-500" />
           <input placeholder="Short description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-zinc-500" />
-          <div className="flex gap-2 sm:col-span-2 lg:col-span-3"><button disabled={saving} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-60">{saving ? "Saving..." : "Save product"}</button><button type="button" onClick={() => setShowForm(false)} className="rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm">Cancel</button></div>
+          <div className="flex gap-2 sm:col-span-2 lg:col-span-3"><button disabled={saving} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-60">{saving ? "Saving..." : editingId ? "Update product" : "Save product"}</button><button type="button" onClick={() => { setShowForm(false); setEditingId(null); }} className="rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm">Cancel</button></div>
         </form>}
 
         <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-4"><Search size={16} className="text-[var(--muted)]" /><input aria-label="Search products" placeholder="Search by product, SKU or category..." value={search} onChange={e => setSearch(e.target.value)} className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" /></div>
         {error && <p role="alert" className="m-5 rounded-lg border border-red-900/60 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}
-        {loading ? <div className="flex items-center justify-center gap-2 p-12 text-sm text-[var(--muted)]"><LoaderCircle className="animate-spin" size={17} /> Loading catalogue...</div> : products.length === 0 ? <div className="p-12 text-center"><Boxes className="mx-auto text-[var(--muted)]" size={25} /><p className="mt-3 text-sm font-medium">No products found</p><p className="mt-1 text-xs text-[var(--muted)]">Add your first product to populate the catalogue.</p></div> : <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="text-[10px] tracking-[.15em] text-[var(--muted)]"><tr><th className="px-5 py-3 font-medium">PRODUCT</th><th className="px-5 py-3 font-medium">SKU</th><th className="px-5 py-3 font-medium">CATEGORY</th><th className="px-5 py-3 font-medium">PRICE</th><th className="px-5 py-3 font-medium">STOCK</th><th className="px-5 py-3 text-right font-medium">ACTION</th></tr></thead><tbody>{products.map(product => <tr key={product.id} className="border-t border-[var(--border)]"><td className="px-5 py-4"><p className="font-medium">{product.name}</p><p className="mt-1 max-w-xs truncate text-xs text-[var(--muted)]">{product.description || "No description"}</p></td><td className="px-5 py-4 font-mono text-xs text-[var(--muted)]">{product.sku}</td><td className="px-5 py-4 text-[var(--muted)]">{product.category}</td><td className="px-5 py-4 tabular-nums">{currency.format(Number(product.price))}</td><td className="px-5 py-4"><span className={product.stock < 5 ? "text-amber-300" : "text-[var(--accent)]"}>{product.stock}</span></td><td className="px-5 py-4 text-right"><button aria-label={`Delete ${product.name}`} onClick={() => void removeProduct(product.id)} className="rounded-md p-2 text-[var(--muted)] hover:bg-red-950/40 hover:text-red-300"><Trash2 size={15} /></button></td></tr>)}</tbody></table></div>}
+        {loading ? <div className="flex items-center justify-center gap-2 p-12 text-sm text-[var(--muted)]"><LoaderCircle className="animate-spin" size={17} /> Loading catalogue...</div> : products.length === 0 ? <div className="p-12 text-center"><Boxes className="mx-auto text-[var(--muted)]" size={25} /><p className="mt-3 text-sm font-medium">No products found</p><p className="mt-1 text-xs text-[var(--muted)]">Add your first product to populate the catalogue.</p></div> : <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="text-[10px] tracking-[.15em] text-[var(--muted)]"><tr><th className="px-5 py-3 font-medium">PRODUCT</th><th className="px-5 py-3 font-medium">SKU</th><th className="px-5 py-3 font-medium">CATEGORY</th><th className="px-5 py-3 font-medium">PRICE</th><th className="px-5 py-3 font-medium">STOCK</th><th className="px-5 py-3 text-right font-medium">ACTION</th></tr></thead><tbody>{products.map(product => <tr key={product.id} className="border-t border-[var(--border)]"><td className="px-5 py-4"><p className="font-medium">{product.name}</p><p className="mt-1 max-w-xs truncate text-xs text-[var(--muted)]">{product.description || "No description"}</p></td><td className="px-5 py-4 font-mono text-xs text-[var(--muted)]">{product.sku}</td><td className="px-5 py-4 text-[var(--muted)]">{product.category}</td><td className="px-5 py-4 tabular-nums">{currency.format(Number(product.price))}</td><td className="px-5 py-4"><span className={product.stock < 5 ? "text-amber-300" : "text-[var(--accent)]"}>{product.stock}</span></td><td className="px-5 py-4 text-right"><div className="flex justify-end gap-1"><button aria-label={`Edit ${product.name}`} onClick={() => beginEdit(product)} className="rounded-md p-2 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-white"><Pencil size={15} /></button><button aria-label={`Delete ${product.name}`} onClick={() => void removeProduct(product.id)} className="rounded-md p-2 text-[var(--muted)] hover:bg-red-950/40 hover:text-red-300"><Trash2 size={15} /></button></div></td></tr>)}</tbody></table></div>}
       </div>
     </section>
 
