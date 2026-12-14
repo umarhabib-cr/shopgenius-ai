@@ -1,12 +1,18 @@
 from contextlib import asynccontextmanager
+import csv
+import io
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import os
 import re
 import secrets
+import uuid
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from pwdlib import PasswordHash
@@ -33,7 +39,11 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="ShopGenius AI API", description="Commerce intelligence API.", version="0.3.0", lifespan=lifespan)
+UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "uploads"))
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(title="ShopGenius AI API", description="Commerce intelligence API.", version="0.4.0", lifespan=lifespan)
+app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
@@ -79,6 +89,7 @@ class ProductCreate(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     sku: str = Field(min_length=2, max_length=80)
     description: str = Field(default="", max_length=4000)
+    image_url: str | None = Field(default=None, max_length=500)
     category: str = Field(default="General", min_length=2, max_length=100)
     price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     stock: int = Field(default=0, ge=0, le=1_000_000)
@@ -88,6 +99,7 @@ class ProductUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=160)
     sku: str | None = Field(default=None, min_length=2, max_length=80)
     description: str | None = Field(default=None, max_length=4000)
+    image_url: str | None = Field(default=None, max_length=500)
     category: str | None = Field(default=None, min_length=2, max_length=100)
     price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     stock: int | None = Field(default=None, ge=0, le=1_000_000)
@@ -99,6 +111,7 @@ class ProductRead(BaseModel):
     name: str
     sku: str
     description: str
+    image_url: str | None
     category: str
     price: Decimal
     stock: int
@@ -222,12 +235,118 @@ def list_workspaces(user: User = Depends(get_current_user), db: Session = Depend
 
 
 @app.get("/api/v1/products", response_model=list[ProductRead], tags=["Products"])
-def list_products(search: str | None = Query(default=None, max_length=160), membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
-    statement = select(Product).where(Product.workspace_id == membership.workspace_id).order_by(Product.created_at.desc())
+def list_products(
+    response: Response,
+    search: str | None = Query(default=None, max_length=160),
+    category: str | None = Query(default=None, max_length=100),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    membership: Membership = Depends(get_current_membership),
+    db: Session = Depends(get_db),
+):
+    filters = [Product.workspace_id == membership.workspace_id]
     if search:
         term = f"%{search.strip()}%"
-        statement = statement.where(Product.name.ilike(term) | Product.sku.ilike(term) | Product.category.ilike(term))
+        filters.append(Product.name.ilike(term) | Product.sku.ilike(term) | Product.category.ilike(term))
+    if category:
+        filters.append(Product.category == category)
+    total = db.scalar(select(func.count(Product.id)).where(*filters)) or 0
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
+    statement = select(Product).where(*filters).order_by(Product.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
     return db.scalars(statement).all()
+
+
+@app.get("/api/v1/products/categories", response_model=list[str], tags=["Products"])
+def product_categories(membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
+    return db.scalars(
+        select(Product.category).where(Product.workspace_id == membership.workspace_id).distinct().order_by(Product.category)
+    ).all()
+
+
+@app.get("/api/v1/products/export.csv", tags=["Products"])
+def export_products(membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
+    products = db.scalars(select(Product).where(Product.workspace_id == membership.workspace_id).order_by(Product.id)).all()
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["name", "sku", "description", "category", "price", "stock", "image_url"])
+    for product in products:
+        writer.writerow([product.name, product.sku, product.description, product.category, product.price, product.stock, product.image_url or ""])
+    buffer.seek(0)
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="shopgenius-products.csv"'},
+    )
+
+
+@app.post("/api/v1/products/import.csv", tags=["Products"])
+async def import_products(file: UploadFile = File(...), membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
+    if file.content_type not in {"text/csv", "application/vnd.ms-excel", "application/csv"} and not (file.filename or "").lower().endswith(".csv"):
+        raise HTTPException(status_code=415, detail="Upload a CSV file.")
+    raw = await file.read(2_000_001)
+    if len(raw) > 2_000_000:
+        raise HTTPException(status_code=413, detail="CSV file must be 2 MB or smaller.")
+    try:
+        text = raw.decode("utf-8-sig")
+        reader = csv.DictReader(io.StringIO(text))
+        required = {"name", "sku", "price", "stock"}
+        if not reader.fieldnames or not required.issubset({h.strip().lower() for h in reader.fieldnames}):
+            raise ValueError("CSV must include name, sku, price and stock columns.")
+        created, skipped, errors = 0, 0, []
+        for line, row in enumerate(reader, start=2):
+            normalized = {(key or "").strip().lower(): (value or "").strip() for key, value in row.items()}
+            try:
+                name, sku = normalized["name"], normalized["sku"]
+                price, stock = Decimal(normalized["price"]), int(normalized["stock"])
+                if len(name) < 2 or len(sku) < 2 or price <= 0 or stock < 0 or stock > 1_000_000:
+                    raise ValueError("Invalid name, SKU, price or stock.")
+                exists = db.scalar(select(Product.id).where(Product.workspace_id == membership.workspace_id, Product.sku == sku))
+                if exists:
+                    skipped += 1
+                    continue
+                db.add(Product(
+                    workspace_id=membership.workspace_id, name=name, sku=sku,
+                    description=normalized.get("description", "")[:4000],
+                    category=normalized.get("category", "General") or "General",
+                    price=price, stock=stock, image_url=normalized.get("image_url") or None,
+                ))
+                created += 1
+            except (KeyError, ValueError, ArithmeticError) as exc:
+                errors.append({"line": line, "error": str(exc)})
+        db.commit()
+        return {"created": created, "skipped_duplicates": skipped, "errors": errors[:100]}
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="CSV must use UTF-8 encoding.")
+    except csv.Error:
+        raise HTTPException(status_code=400, detail="Could not parse the CSV file.")
+
+
+@app.post("/api/v1/products/{product_id}/image", response_model=ProductRead, tags=["Products"])
+async def upload_product_image(
+    product_id: int,
+    file: UploadFile = File(...),
+    membership: Membership = Depends(require_manager),
+    db: Session = Depends(get_db),
+):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.workspace_id == membership.workspace_id))
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    allowed = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+    extension = allowed.get(file.content_type or "")
+    if not extension:
+        raise HTTPException(status_code=415, detail="Only JPEG, PNG and WebP images are supported.")
+    content = await file.read(5_000_001)
+    if len(content) > 5_000_000:
+        raise HTTPException(status_code=413, detail="Image must be 5 MB or smaller.")
+    if not content:
+        raise HTTPException(status_code=400, detail="Image file is empty.")
+    filename = f"{uuid.uuid4().hex}{extension}"
+    (UPLOAD_DIR / filename).write_bytes(content)
+    product.image_url = f"/uploads/{filename}"
+    db.commit()
+    db.refresh(product)
+    return product
 
 
 @app.post("/api/v1/products", response_model=ProductRead, status_code=201, tags=["Products"])
