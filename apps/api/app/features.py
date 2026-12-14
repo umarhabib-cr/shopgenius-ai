@@ -728,7 +728,7 @@ async def operational_middleware(request, call_next):
         if request.url.path == prefix or request.url.path.startswith(prefix + "/"):
             limit = rule
             break
-    if limit:
+    if limit and os.getenv("APP_ENV", "development").lower() == "production":
         maximum, window = limit
         bucket = _rate_windows[(client_ip, request.url.path.split("/")[3:5].__str__())]
         now = monotonic()
