@@ -367,13 +367,16 @@ def send_account_email(to_email: str, subject: str, body: str) -> bool:
     message = EmailMessage()
     message["Subject"], message["From"], message["To"] = subject, sender, to_email
     message.set_content(body)
-    with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=15) as smtp:
-        if os.getenv("SMTP_TLS", "true").lower() == "true":
-            smtp.starttls()
-        if os.getenv("SMTP_USER") and os.getenv("SMTP_PASSWORD"):
-            smtp.login(os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD"))
-        smtp.send_message(message)
-    return True
+    try:
+        with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=15) as smtp:
+            if os.getenv("SMTP_TLS", "true").lower() == "true":
+                smtp.starttls()
+            if os.getenv("SMTP_USER") and os.getenv("SMTP_PASSWORD"):
+                smtp.login(os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD"))
+            smtp.send_message(message)
+        return True
+    except (OSError, smtplib.SMTPException):
+        return False
 
 
 def create_account_action_token(user: User, purpose: str, db: Session, expires: timedelta) -> str:
