@@ -248,8 +248,8 @@ def checkout_public_cart(slug: str, cart_token: str, payload: StoreCheckoutInput
     if secret:
         currency = store.currency.lower()
         fields = [("mode", "payment"),
-                  ("success_url", os.getenv("PAYMENT_SUCCESS_URL", f"{os.getenv('FRONTEND_URL', 'http://localhost:3000')}/?payment=success")),
-                  ("cancel_url", os.getenv("PAYMENT_CANCEL_URL", f"{os.getenv('FRONTEND_URL', 'http://localhost:3000')}/?payment=cancelled")),
+                  ("success_url", os.getenv("PAYMENT_SUCCESS_URL", f"{os.getenv('FRONTEND_URL', 'http://localhost:3000')}/store/{slug}?payment=success&order={order.order_number}")),
+                  ("cancel_url", os.getenv("PAYMENT_CANCEL_URL", f"{os.getenv('FRONTEND_URL', 'http://localhost:3000')}/store/{slug}?payment=cancelled&order={order.order_number}")),
                   ("client_reference_id", str(order.id)), ("metadata[order_id]", str(order.id)),
                   ("metadata[workspace_id]", str(order.workspace_id)),
                   ("line_items[0][price_data][currency]", currency),
