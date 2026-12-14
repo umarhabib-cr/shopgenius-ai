@@ -329,7 +329,7 @@ def make_slug(name: str) -> str:
 
 def create_access_token(user_id: int) -> str:
     expires = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_MINUTES)
-    return jwt.encode({"sub": str(user_id), "exp": expires}, SECRET_KEY, algorithm=ALGORITHM)
+    return jwt.encode({"sub": str(user_id), "exp": expires, "jti": secrets.token_hex(12)}, SECRET_KEY, algorithm=ALGORITHM)
 
 
 def hash_secret(value: str) -> str:
