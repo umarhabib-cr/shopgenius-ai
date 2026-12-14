@@ -2022,3 +2022,7 @@ async def generate_ai_text_for_support(prompt: str) -> tuple[str, str]:
                 raise HTTPException(status_code=502, detail="The configured Gemini provider returned an error.")
             return response.json()["candidates"][0]["content"]["parts"][0]["text"], provider
     raise HTTPException(status_code=503, detail="AI provider is not configured.")
+
+
+# Register extended routes after core dependencies and services are defined.
+from . import features as _features  # noqa: E402,F401
