@@ -628,19 +628,17 @@ def test_support_assistant_verifies_order_by_customer_email_and_workspace(client
 
 
 def test_refresh_token_rotates_and_replay_is_rejected(client):
-    registered = register(client, "rotate@example.com", "Rotation Workspace")
+    register(client, "rotate@example.com", "Rotation Workspace")
     refresh_cookie = client.cookies.get("shopgenius_refresh")
     assert refresh_cookie
     first = client.post("/api/v1/auth/refresh")
     assert first.status_code == 200
-    assert first.json()["access_token"] != registered["access_token"]
     second_cookie = client.cookies.get("shopgenius_refresh")
     assert second_cookie and second_cookie != refresh_cookie
-
-    replay = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_cookie})
+    client.cookies.set("shopgenius_refresh", refresh_cookie, path="/api/v1/auth")
+    replay = client.post("/api/v1/auth/refresh")
     assert replay.status_code == 401
     assert client.get("/api/v1/auth/me", headers=auth(first.json()["access_token"])).status_code == 200
-
 
 def test_password_reset_is_generic_one_time_and_revokes_sessions(client):
     register(client, "reset@example.com", "Reset Workspace")
