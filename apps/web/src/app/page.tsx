@@ -23,7 +23,7 @@ type Recommendation = { product: Product; relevance_score: number; reasons: stri
 type Workspace = { id: number; name: string; slug: string; role: string };
 type PendingInvitation = { id: number; invited_email: string; role: string; expires_at: string };
 type ShopifyStatus = { connected: boolean; shop_domain: string | null; last_synced_at: string | null; configured: boolean };
-type StoreOrder = { id: number; order_number: string; customer_name: string; customer_email: string | null; status: "pending" | "fulfilled" | "cancelled"; payment_status: "unpaid" | "checkout_pending" | "paid" | "failed"; stripe_checkout_url?: string | null; subtotal: string; created_at: string; items: { id: number; product_name: string; sku: string; quantity: number; unit_price: string; line_total: string }[] };
+type StoreOrder = { id: number; order_number: string; source: string; customer_name: string; customer_email: string | null; status: "pending" | "fulfilled" | "cancelled"; payment_status: "unpaid" | "checkout_pending" | "paid" | "failed"; stripe_checkout_url?: string | null; subtotal: string; created_at: string; items: { id: number; product_name: string; sku: string; quantity: number; unit_price: string; line_total: string }[] };
 const modules = [
   { icon: ChartNoAxesCombined, title: "Advanced analytics", description: "Sales, revenue, conversion and customer cohort reporting once order data is connected." },
   { icon: Boxes, title: "Shopify integration", description: "OAuth, catalogue sync, inventory sync and webhook processing." },
@@ -311,9 +311,12 @@ export default function Home() {
     try {
       const response = await apiFetch(`${API_URL}/api/v1/integrations/shopify/sync`, { method: "POST", headers: requestHeaders() });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.detail || "Shopify sync failed.");
-      setShopifyError(`Synced ${body.synced_variants} product variants from ${body.shop_domain}.`);
-      await Promise.all([loadShopifyStatus(), loadData()]);
+      if (!response.ok) throw new Error(body.detail || "Shopify product sync failed.");
+      const orderResponse = await apiFetch(`${API_URL}/api/v1/integrations/shopify/sync-orders`, { method: "POST", headers: requestHeaders() });
+      const orderBody = await orderResponse.json();
+      if (!orderResponse.ok) throw new Error(orderBody.detail || "Products synced, but Shopify order sync failed.");
+      setShopifyError(`Synced ${body.synced_variants} product variants and ${orderBody.synced_orders} orders from ${body.shop_domain}.`);
+      await Promise.all([loadShopifyStatus(), loadData(), loadOrders()]);
     } catch (err) { setShopifyError(err instanceof Error ? err.message : "Shopify sync failed."); }
     finally { setShopifyBusy(false); }
   }
