@@ -56,6 +56,7 @@ docker compose up --build
 - Web dashboard: http://localhost:3000
 - API docs: http://localhost:8000/docs
 - Health endpoint: http://localhost:8000/health
+- Database readiness: http://localhost:8000/health/ready
 
 Stop services with `docker compose down`. Add `-v` only when you intentionally want to delete the local database volume.
 
@@ -112,7 +113,7 @@ To switch the active workspace, send its ID in the `X-Workspace-ID` header on wo
 
 Send the token as `Authorization: Bearer <access_token>` for product and dashboard requests. Passwords are hashed with Argon2. New users receive the `owner` role in their newly created workspace. Product records and summary queries are scoped to that workspace.
 
-Before deployment, set a long, random `JWT_SECRET_KEY`, configure `CORS_ORIGINS` to your actual frontend origin(s), and serve the app over HTTPS. Access tokens currently expire after the configured `ACCESS_TOKEN_MINUTES`; refresh-token rotation, password reset, email verification, team invitations and workspace switching are not implemented yet.
+Before deployment, set `APP_ENV=production`, a long random `JWT_SECRET_KEY` (at least 32 characters), configure `CORS_ORIGINS` to exact trusted frontend origin(s), and serve the app over HTTPS. The API refuses to start in production mode with the development secret or localhost/wildcard CORS configuration. Use `/health/ready` for database-aware readiness checks. Access tokens currently expire after the configured `ACCESS_TOKEN_MINUTES`; refresh-token rotation, password reset, email verification, team invitations and workspace switching are not implemented yet.
 
 **Database upgrade warning:** the initial Alembic baseline creates missing tables from the current ORM metadata but does not transform arbitrary legacy columns or recover incompatible historical data. Back up any existing database before upgrading and review its schema first; a tailored data-preserving migration may be required for older installations.
 
