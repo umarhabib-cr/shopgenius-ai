@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base, Membership, Product, ProductVariant, User, Workspace
+from .models import Base, Membership, Product, ProductVariant, Review, User, Workspace
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./shopgenius.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -143,6 +143,70 @@ class ProductRead(BaseModel):
     price: Decimal
     stock: int
     created_at: datetime
+
+
+
+
+class ReviewCreate(BaseModel):
+    product_id: int | None = None
+    external_id: str | None = Field(default=None, max_length=180)
+    reviewer_name: str = Field(default="Anonymous", max_length=160)
+    rating: int = Field(ge=1, le=5)
+    title: str = Field(default="", max_length=240)
+    body: str = Field(min_length=3, max_length=10000)
+    source: str = Field(default="manual", max_length=80)
+
+
+class ReviewRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int | None
+    external_id: str | None
+    reviewer_name: str
+    rating: int
+    title: str
+    body: str
+    source: str
+    sentiment: str
+    created_at: datetime
+
+
+def classify_review_sentiment(rating: int, text: str) -> str:
+    positive = {"great", "excellent", "love", "loved", "perfect", "good", "amazing", "fast", "easy", "recommend", "happy", "quality", "best", "comfortable", "beautiful"}
+    negative = {"bad", "poor", "broken", "terrible", "awful", "slow", "late", "damaged", "disappointed", "refund", "waste", "defective", "cheap", "hard", "missing", "wrong"}
+    words = set(re.findall(r"[a-z']+", text.lower()))
+    score = len(words & positive) - len(words & negative)
+    if score > 0 or (score == 0 and rating >= 4):
+        return "positive"
+    if score < 0 or (score == 0 and rating <= 2):
+        return "negative"
+    return "neutral"
+
+
+def review_insights_from_rows(rows: list[Review]) -> dict:
+    total = len(rows)
+    counts = {"positive": 0, "neutral": 0, "negative": 0}
+    rating_total = 0
+    positive_terms: dict[str, int] = {}
+    negative_terms: dict[str, int] = {}
+    stop_words = {"the", "and", "for", "with", "this", "that", "was", "were", "are", "but", "not", "very", "have", "has", "from", "you", "your", "it", "its", "they", "them", "a", "an", "to", "of", "in", "on", "is", "i", "we", "my", "our"}
+    for review in rows:
+        counts[review.sentiment] = counts.get(review.sentiment, 0) + 1
+        rating_total += review.rating
+        terms = re.findall(r"[a-z']{3,}", f"{review.title} {review.body}".lower())
+        target = positive_terms if review.sentiment == "positive" else negative_terms if review.sentiment == "negative" else None
+        if target is not None:
+            for term in terms:
+                if term not in stop_words:
+                    target[term] = target.get(term, 0) + 1
+    return {
+        "total_reviews": total,
+        "average_rating": round(rating_total / total, 2) if total else 0,
+        "sentiment": counts,
+        "top_positive_themes": [{"term": k, "mentions": v} for k, v in sorted(positive_terms.items(), key=lambda item: (-item[1], item[0]))[:8]],
+        "top_negative_themes": [{"term": k, "mentions": v} for k, v in sorted(negative_terms.items(), key=lambda item: (-item[1], item[0]))[:8]],
+        "sentiment_method": "transparent_rules_baseline",
+    }
 
 
 def get_db():
@@ -268,6 +332,7 @@ def list_products(
     category: str | None = Query(default=None, max_length=100),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
+    response: Response = None,
     membership: Membership = Depends(get_current_membership),
     db: Session = Depends(get_db),
 ):
@@ -527,3 +592,130 @@ def delete_product_variant(
     db.delete(variant)
     db.commit()
     return Response(status_code=204)
+
+
+@app.post("/api/v1/reviews", response_model=ReviewRead, status_code=201, tags=["Review Intelligence"])
+def create_review(
+    payload: ReviewCreate,
+    membership: Membership = Depends(require_manager),
+    db: Session = Depends(get_db),
+):
+    if payload.product_id is not None and not db.scalar(select(Product.id).where(
+        Product.id == payload.product_id, Product.workspace_id == membership.workspace_id
+    )):
+        raise HTTPException(status_code=404, detail="Product not found in this workspace.")
+    if payload.external_id and db.scalar(select(Review.id).where(
+        Review.workspace_id == membership.workspace_id, Review.external_id == payload.external_id
+    )):
+        raise HTTPException(status_code=409, detail="This external review ID has already been imported.")
+    values = payload.model_dump()
+    values["sentiment"] = classify_review_sentiment(payload.rating, f"{payload.title} {payload.body}")
+    review = Review(**values, workspace_id=membership.workspace_id)
+    db.add(review)
+    db.commit()
+    db.refresh(review)
+    return review
+
+
+@app.get("/api/v1/reviews", response_model=list[ReviewRead], tags=["Review Intelligence"])
+def list_reviews(
+    sentiment: str | None = Query(default=None, pattern="^(positive|neutral|negative)$"),
+    rating: int | None = Query(default=None, ge=1, le=5),
+    product_id: int | None = Query(default=None, gt=0),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    membership: Membership = Depends(get_current_membership),
+    db: Session = Depends(get_db),
+):
+    query = select(Review).where(Review.workspace_id == membership.workspace_id)
+    if sentiment:
+        query = query.where(Review.sentiment == sentiment)
+    if rating is not None:
+        query = query.where(Review.rating == rating)
+    if product_id is not None:
+        query = query.where(Review.product_id == product_id)
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    response = Response()
+    response.headers["X-Total-Count"] = str(total)
+    rows = db.scalars(query.order_by(Review.created_at.desc(), Review.id.desc()).offset((page - 1) * page_size).limit(page_size)).all()
+    # FastAPI serializes the returned ORM rows using the response model.
+    return rows
+
+
+@app.post("/api/v1/reviews/import.csv", tags=["Review Intelligence"])
+async def import_reviews_csv(
+    file: UploadFile = File(...),
+    membership: Membership = Depends(require_manager),
+    db: Session = Depends(get_db),
+):
+    content = await file.read(2_000_001)
+    if len(content) > 2_000_000:
+        raise HTTPException(status_code=413, detail="CSV file must be 2 MB or smaller.")
+    try:
+        decoded = content.decode("utf-8-sig")
+        reader = csv.DictReader(io.StringIO(decoded))
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="CSV must use UTF-8 encoding.")
+    required = {"rating", "body"}
+    if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
+        raise HTTPException(status_code=400, detail="CSV must include rating and body columns.")
+    created, skipped, errors = 0, 0, []
+    for line, row in enumerate(reader, start=2):
+        try:
+            rating = int(row.get("rating", ""))
+            if rating < 1 or rating > 5:
+                raise ValueError("rating must be from 1 to 5")
+            body = (row.get("body") or "").strip()
+            if len(body) < 3 or len(body) > 10000:
+                raise ValueError("body must contain 3 to 10000 characters")
+            external_id = (row.get("external_id") or "").strip() or None
+            if external_id and db.scalar(select(Review.id).where(
+                Review.workspace_id == membership.workspace_id, Review.external_id == external_id
+            )):
+                skipped += 1
+                continue
+            product_id = None
+            sku = (row.get("product_sku") or "").strip()
+            if sku:
+                product_id = db.scalar(select(Product.id).where(
+                    Product.workspace_id == membership.workspace_id, Product.sku == sku
+                ))
+                if product_id is None:
+                    raise ValueError(f"product SKU '{sku}' was not found in this workspace")
+            title = (row.get("title") or "").strip()[:240]
+            sentiment = classify_review_sentiment(rating, f"{title} {body}")
+            db.add(Review(
+                workspace_id=membership.workspace_id,
+                product_id=product_id,
+                external_id=external_id,
+                reviewer_name=(row.get("reviewer_name") or "Anonymous").strip()[:160] or "Anonymous",
+                rating=rating,
+                title=title,
+                body=body,
+                source=(row.get("source") or "csv_import").strip()[:80] or "csv_import",
+                sentiment=sentiment,
+            ))
+            created += 1
+        except (ValueError, TypeError) as exc:
+            errors.append({"row": line, "error": str(exc)})
+    db.commit()
+    return {"created": created, "skipped_duplicates": skipped, "errors": errors}
+
+
+@app.get("/api/v1/reviews/insights", tags=["Review Intelligence"])
+def get_review_insights(
+    product_id: int | None = Query(default=None, gt=0),
+    membership: Membership = Depends(get_current_membership),
+    db: Session = Depends(get_db),
+):
+    if product_id is not None and not db.scalar(select(Product.id).where(
+        Product.id == product_id, Product.workspace_id == membership.workspace_id
+    )):
+        raise HTTPException(status_code=404, detail="Product not found in this workspace.")
+    query = select(Review).where(Review.workspace_id == membership.workspace_id)
+    if product_id is not None:
+        query = query.where(Review.product_id == product_id)
+    # Keep the aggregate calculation inside the tenant boundary.
+    rows = db.scalars(query).all()
+    result = review_insights_from_rows(rows)
+    return result
