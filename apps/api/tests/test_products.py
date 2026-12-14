@@ -873,4 +873,5 @@ def test_logout_revokes_refresh_session_and_clears_cookie(client):
 def test_stripe_currency_minor_unit_conversion():
     assert main.currency_minor_units(Decimal("1250"), "JPY") == 1250
     assert main.currency_minor_units(Decimal("12.34"), "USD") == 1234
-    assert main.currency_minor_units(Decimal("1.234"), "KWD") == 1234
+    with pytest.raises(main.HTTPException):
+        main.currency_minor_units(Decimal("1.234"), "KWD")
