@@ -27,6 +27,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    volumes:
+      - product_uploads:/app/uploads
     restart: unless-stopped
   web:
     build: ./apps/web
@@ -38,3 +40,4 @@ services:
     restart: unless-stopped
 volumes:
   postgres_data:
+  product_uploads:
