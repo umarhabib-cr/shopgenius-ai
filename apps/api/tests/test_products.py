@@ -1,4 +1,5 @@
 import pytest
+from decimal import Decimal
 import hashlib
 import base64
 import hmac
@@ -867,3 +868,9 @@ def test_logout_revokes_refresh_session_and_clears_cookie(client):
     response = client.post("/api/v1/auth/logout")
     assert response.status_code == 204
     assert client.post("/api/v1/auth/refresh").status_code == 401
+
+
+def test_stripe_currency_minor_unit_conversion():
+    assert main.currency_minor_units(Decimal("1250"), "JPY") == 1250
+    assert main.currency_minor_units(Decimal("12.34"), "USD") == 1234
+    assert main.currency_minor_units(Decimal("1.234"), "KWD") == 1234
