@@ -50,7 +50,7 @@ The API validates input, enforces unique SKUs, returns useful 404/409 errors, an
 ## Run locally with Docker
 
 1. Copy `.env.example` to `.env`.
-2. Change the local database password in `.env`.
+2. Change the local database password in `.env`. The sample enables email verification; without SMTP in development, the dashboard shows a one-time development token so you can complete verification.
 3. Start the services:
 
 ```bash
