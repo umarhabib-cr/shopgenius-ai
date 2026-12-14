@@ -21,6 +21,8 @@ jobs:
           cache-dependency-path: apps/api/requirements.txt
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
+      - name: Validate backup and restore shell scripts
+        run: bash -n ../../scripts/backup.sh ../../scripts/restore.sh
       - name: Verify database migration on a clean SQLite database
         run: alembic upgrade head
         env:
