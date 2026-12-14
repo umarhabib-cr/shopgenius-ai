@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base, Membership, Product, User, Workspace
+from .models import Base, Membership, Product, ProductVariant, User, Workspace
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./shopgenius.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -103,6 +103,33 @@ class ProductUpdate(BaseModel):
     category: str | None = Field(default=None, min_length=2, max_length=100)
     price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     stock: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
+class VariantCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    sku: str = Field(min_length=2, max_length=80)
+    price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    stock: int = Field(default=0, ge=0, le=1_000_000)
+    attributes: dict[str, str] = Field(default_factory=dict)
+
+
+class VariantUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    sku: str | None = Field(default=None, min_length=2, max_length=80)
+    price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    stock: int | None = Field(default=None, ge=0, le=1_000_000)
+    attributes: dict[str, str] | None = None
+
+
+class VariantRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int
+    name: str
+    sku: str
+    price: Decimal | None
+    stock: int
+    attributes: dict[str, str]
 
 
 class ProductRead(BaseModel):
@@ -412,3 +439,91 @@ def dashboard_summary(membership: Membership = Depends(get_current_membership), 
     inventory_value = db.scalar(select(func.coalesce(func.sum(Product.price * Product.stock), 0)).where(scope)) or 0
     low_stock = db.scalar(select(func.count(Product.id)).where(scope, Product.stock < 5)) or 0
     return {"total_products": total_products, "total_units": total_units, "inventory_value": str(inventory_value), "low_stock_products": low_stock}
+
+
+@app.get("/api/v1/products/{product_id}/variants", response_model=list[VariantRead], tags=["Product Variants"])
+def list_product_variants(
+    product_id: int,
+    membership: Membership = Depends(get_current_membership),
+    db: Session = Depends(get_db),
+):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.workspace_id == membership.workspace_id))
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    return db.scalars(
+        select(ProductVariant).where(
+            ProductVariant.product_id == product_id,
+            ProductVariant.workspace_id == membership.workspace_id,
+        ).order_by(ProductVariant.id)
+    ).all()
+
+
+@app.post("/api/v1/products/{product_id}/variants", response_model=VariantRead, status_code=201, tags=["Product Variants"])
+def create_product_variant(
+    product_id: int,
+    payload: VariantCreate,
+    membership: Membership = Depends(require_manager),
+    db: Session = Depends(get_db),
+):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.workspace_id == membership.workspace_id))
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    duplicate = db.scalar(select(ProductVariant.id).where(
+        ProductVariant.workspace_id == membership.workspace_id,
+        ProductVariant.sku == payload.sku,
+    ))
+    if duplicate:
+        raise HTTPException(status_code=409, detail="A variant with this SKU already exists in this workspace.")
+    variant = ProductVariant(**payload.model_dump(), product_id=product_id, workspace_id=membership.workspace_id)
+    db.add(variant)
+    db.commit()
+    db.refresh(variant)
+    return variant
+
+
+@app.patch("/api/v1/products/{product_id}/variants/{variant_id}", response_model=VariantRead, tags=["Product Variants"])
+def update_product_variant(
+    product_id: int,
+    variant_id: int,
+    payload: VariantUpdate,
+    membership: Membership = Depends(require_manager),
+    db: Session = Depends(get_db),
+):
+    variant = db.scalar(select(ProductVariant).where(
+        ProductVariant.id == variant_id,
+        ProductVariant.product_id == product_id,
+        ProductVariant.workspace_id == membership.workspace_id,
+    ))
+    if not variant:
+        raise HTTPException(status_code=404, detail="Product variant not found.")
+    changes = payload.model_dump(exclude_unset=True)
+    if "sku" in changes and db.scalar(select(ProductVariant.id).where(
+        ProductVariant.workspace_id == membership.workspace_id,
+        ProductVariant.sku == changes["sku"],
+        ProductVariant.id != variant_id,
+    )):
+        raise HTTPException(status_code=409, detail="A variant with this SKU already exists in this workspace.")
+    for field, value in changes.items():
+        setattr(variant, field, value)
+    db.commit()
+    db.refresh(variant)
+    return variant
+
+
+@app.delete("/api/v1/products/{product_id}/variants/{variant_id}", status_code=204, tags=["Product Variants"])
+def delete_product_variant(
+    product_id: int,
+    variant_id: int,
+    membership: Membership = Depends(require_manager),
+    db: Session = Depends(get_db),
+):
+    variant = db.scalar(select(ProductVariant).where(
+        ProductVariant.id == variant_id,
+        ProductVariant.product_id == product_id,
+        ProductVariant.workspace_id == membership.workspace_id,
+    ))
+    if not variant:
+        raise HTTPException(status_code=404, detail="Product variant not found.")
+    db.delete(variant)
+    db.commit()
+    return Response(status_code=204)
