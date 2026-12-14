@@ -994,7 +994,7 @@ def shopify_cipher() -> Fernet:
 
 
 def valid_shop_domain(shop: str) -> bool:
-    return bool(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*\\.myshopify\\.com", shop or ""))
+    return bool(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*\.myshopify\.com", shop or ""))
 
 
 def verify_shopify_hmac(params: dict[str, str], secret: str) -> bool:
