@@ -304,7 +304,7 @@ def test_review_ingestion_sentiment_insights_and_tenant_isolation(client):
 def test_review_csv_import_validation_and_duplicate_handling(client):
     account = register(client, "reviews-csv@example.com", "Review CSV Store")
     headers = auth(account["access_token"])
-    payload = "external_id,reviewer_name,rating,title,body,source\\nr-1,Sam,5,Great,Excellent product and fast delivery,shop\\nr-1,Sam,5,Duplicate,Excellent again,shop\\nr-2,Jo,9,Invalid,Rating is outside range,shop\\n,Lee,2,Bad,Very poor and broken,shop"
+    payload = "external_id,reviewer_name,rating,title,body,source\nr-1,Sam,5,Great,Excellent product and fast delivery,shop\nr-1,Sam,5,Duplicate,Excellent again,shop\nr-2,Jo,9,Invalid,Rating is outside range,shop\n,Lee,2,Bad,Very poor and broken,shop"
     imported = client.post(
         "/api/v1/reviews/import.csv",
         headers=headers,
