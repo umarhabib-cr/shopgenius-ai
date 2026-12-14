@@ -1113,7 +1113,7 @@ def shopify_status(membership: Membership = Depends(get_current_membership), db:
     connection = db.scalar(select(ShopifyConnection).where(ShopifyConnection.workspace_id == membership.workspace_id))
     return {"connected": bool(connection), "shop_domain": connection.shop_domain if connection else None,
             "last_synced_at": connection.last_synced_at if connection else None,
-            "configured": bool(os.getenv("SHOPIFY_API_KEY") and os.getenv("SHOPIFY_API_SECRET"))}
+            "configured": bool(os.getenv("SHOPIFY_API_KEY") and os.getenv("SHOPIFY_API_SECRET") and APP_URL.startswith("https://"))}
 
 
 @app.get("/api/v1/integrations/shopify/connect", tags=["Integrations"])
