@@ -1,0 +1,22 @@
+import { ArrowUpRight, Bot, Boxes, ChartNoAxesCombined, MessageSquareText, Sparkles } from "lucide-react";
+const modules = [
+  { icon: Boxes, title: "Product intelligence", description: "Organize your catalogue and understand product performance." },
+  { icon: Sparkles, title: "AI content studio", description: "Create clearer product copy, titles and search-friendly descriptions." },
+  { icon: ChartNoAxesCombined, title: "Review insights", description: "Turn customer feedback into useful themes and sentiment signals." },
+  { icon: Bot, title: "Shopping assistant", description: "Help shoppers discover products through natural conversation." },
+  { icon: MessageSquareText, title: "Customer support", description: "Answer common product questions using your store catalogue." },
+];
+export default function Home() {
+  return <main className="min-h-screen px-6 py-8 md:px-12">
+    <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-[var(--border)] pb-6">
+      <div className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-raised)]"><Sparkles size={19} /></div><div><p className="font-semibold tracking-wide">SHOPGENIUS <span className="text-[var(--muted)]">AI</span></p><p className="text-xs text-[var(--muted)]">COMMERCE INTELLIGENCE</p></div></div>
+      <span className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)]">DEVELOPER PREVIEW · 0.1.0</span>
+    </header>
+    <section className="mx-auto grid max-w-7xl gap-12 py-20 lg:grid-cols-[1.1fr_.9fr] lg:items-center">
+      <div><p className="mb-5 text-xs font-semibold tracking-[.24em] text-[var(--muted)]">A SMARTER WAY TO RUN YOUR STORE</p><h1 className="max-w-3xl text-5xl font-semibold leading-[1.08] tracking-tight md:text-7xl">Make every product decision <span className="text-[var(--muted)]">smarter.</span></h1><p className="mt-7 max-w-xl text-lg leading-8 text-[var(--muted)]">One workspace for product intelligence, customer understanding and AI-assisted shopping experiences.</p><div className="mt-9 flex flex-wrap gap-3"><a href="#platform" className="inline-flex items-center gap-2 rounded-lg bg-[var(--foreground)] px-5 py-3 text-sm font-semibold text-black">Explore platform <ArrowUpRight size={16} /></a><a href="http://localhost:8000/docs" className="rounded-lg border border-[var(--border)] px-5 py-3 text-sm text-[var(--accent)]">API documentation</a></div></div>
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl shadow-black/30"><div className="flex items-center justify-between border-b border-[var(--border)] pb-5"><div><p className="text-sm font-medium">Workspace overview</p><p className="mt-1 text-xs text-[var(--muted)]">Your commerce command centre</p></div><span className="size-2 rounded-full bg-emerald-400" /></div><div className="grid grid-cols-2 gap-3 py-5">{[["PRODUCTS","Catalogue hub"],["INSIGHTS","Review intelligence"],["CONTENT","AI studio"],["ASSISTANT","Conversational AI"]].map(([label, value]) => <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-4"><p className="text-[10px] tracking-[.18em] text-[var(--muted)]">{label}</p><p className="mt-2 text-sm font-medium">{value}</p></div>)}</div><div className="rounded-xl border border-dashed border-[var(--border)] p-4"><p className="text-xs text-[var(--muted)]">PLATFORM STATUS</p><p className="mt-2 text-sm">Foundation initialized. Feature modules are being built.</p></div></div>
+    </section>
+    <section id="platform" className="mx-auto max-w-7xl border-t border-[var(--border)] py-14"><div className="mb-8"><p className="text-xs tracking-[.2em] text-[var(--muted)]">THE PLATFORM</p><h2 className="mt-3 text-3xl font-semibold">Everything connected.</h2></div><div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{modules.map(({ icon: Icon, title, description }) => <article key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 transition hover:border-zinc-500"><Icon size={21} className="text-[var(--accent)]" /><h3 className="mt-5 font-medium">{title}</h3><p className="mt-2 text-sm leading-6 text-[var(--muted)]">{description}</p></article>)}</div></section>
+    <footer className="mx-auto max-w-7xl border-t border-[var(--border)] py-6 text-xs text-[var(--muted)]">SHOPGENIUS AI · OPEN SOURCE DEVELOPMENT BUILD</footer>
+  </main>;
+}
