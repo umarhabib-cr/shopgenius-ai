@@ -18,13 +18,14 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
+from cryptography.fernet import Fernet, InvalidToken
 from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import create_engine, func, select, text
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import AccountActionToken, Base, Membership, Order, OrderItem, Product, ProductVariant, RefreshSession, Review, User, Workspace, WorkspaceInvitation
+from .models import AccountActionToken, Base, Membership, Order, OrderItem, Product, ProductVariant, RefreshSession, Review, ShopifyConnection, ShopifyOAuthState, User, Workspace, WorkspaceInvitation
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./shopgenius.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -35,6 +36,7 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_MINUTES = int(os.getenv("ACCESS_TOKEN_MINUTES", "15"))
 REFRESH_TOKEN_DAYS = int(os.getenv("REFRESH_TOKEN_DAYS", "30"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+APP_URL = os.getenv("APP_URL", "http://localhost:8000").rstrip("/")
 REFRESH_COOKIE_NAME = "shopgenius_refresh"
 password_hash = PasswordHash.recommended()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
@@ -975,6 +977,191 @@ def update_order_status(
     db.refresh(order)
     return order
 
+
+
+
+def shopify_cipher() -> Fernet:
+    key = base64.urlsafe_b64encode(hashlib.sha256(SECRET_KEY.encode()).digest())
+    return Fernet(key)
+
+
+def valid_shop_domain(shop: str) -> bool:
+    return bool(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*\\.myshopify\\.com", shop or ""))
+
+
+def verify_shopify_hmac(params: dict[str, str], secret: str) -> bool:
+    supplied = params.get("hmac")
+    if not supplied:
+        return False
+    message = "&".join(f"{key}={value}" for key, value in sorted(params.items()) if key not in {"hmac", "signature"})
+    expected = hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, supplied)
+
+
+def upsert_shopify_product(db: Session, workspace_id: int, shop_product: dict) -> int:
+    count = 0
+    product_id = str(shop_product.get("id", ""))
+    images = shop_product.get("images") or []
+    image_url = images[0].get("src") if images else None
+    for variant in shop_product.get("variants") or []:
+        variant_id = str(variant.get("id", ""))
+        if not variant_id:
+            continue
+        sku = (variant.get("sku") or "").strip() or f"SHOPIFY-{product_id}-{variant_id}"
+        name = str(shop_product.get("title") or "Shopify product")[:140]
+        variant_title = variant.get("title")
+        if variant_title and variant_title.lower() not in {"default title", "default"}:
+            name = f"{name} - {variant_title}"[:160]
+        row = db.scalar(select(Product).where(Product.workspace_id == workspace_id,
+            Product.shopify_variant_id == variant_id))
+        if not row:
+            row = db.scalar(select(Product).where(Product.workspace_id == workspace_id, Product.sku == sku))
+        values = {
+            "name": name,
+            "sku": sku[:80],
+            "description": str(shop_product.get("body_html") or "")[:4000],
+            "category": str(shop_product.get("product_type") or "Shopify")[:100] or "Shopify",
+            "price": Decimal(str(variant.get("price") or "0")).quantize(Decimal("0.01")),
+            "stock": max(0, int(variant.get("inventory_quantity") or 0)),
+            "image_url": image_url,
+            "shopify_product_id": product_id,
+            "shopify_variant_id": variant_id,
+        }
+        if row:
+            for key, value in values.items():
+                setattr(row, key, value)
+        else:
+            db.add(Product(workspace_id=workspace_id, **values))
+        count += 1
+    return count
+
+
+@app.get("/api/v1/integrations/shopify/status", tags=["Integrations"])
+def shopify_status(membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
+    connection = db.scalar(select(ShopifyConnection).where(ShopifyConnection.workspace_id == membership.workspace_id))
+    return {"connected": bool(connection), "shop_domain": connection.shop_domain if connection else None,
+            "last_synced_at": connection.last_synced_at if connection else None,
+            "configured": bool(os.getenv("SHOPIFY_API_KEY") and os.getenv("SHOPIFY_API_SECRET"))}
+
+
+@app.get("/api/v1/integrations/shopify/connect", tags=["Integrations"])
+def shopify_connect(shop: str, membership: Membership = Depends(require_manager),
+                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    api_key, secret = os.getenv("SHOPIFY_API_KEY"), os.getenv("SHOPIFY_API_SECRET")
+    if not api_key or not secret or not APP_URL.startswith("https://"):
+        raise HTTPException(status_code=503, detail="Configure Shopify app credentials and a public HTTPS APP_URL first.")
+    shop = shop.strip().lower()
+    if not valid_shop_domain(shop):
+        raise HTTPException(status_code=422, detail="Enter your-store.myshopify.com domain.")
+    raw_state = secrets.token_urlsafe(36)
+    db.add(ShopifyOAuthState(workspace_id=membership.workspace_id, user_id=user.id, shop_domain=shop,
+        state_hash=hash_secret(raw_state), expires_at=datetime.now(timezone.utc) + timedelta(minutes=10)))
+    db.commit()
+    scopes = os.getenv("SHOPIFY_SCOPES", "read_products,read_inventory")
+    redirect_uri = f"{APP_URL}/api/v1/integrations/shopify/callback"
+    authorization_url = f"https://{shop}/admin/oauth/authorize?{urlencode({'client_id': api_key, 'scope': scopes, 'redirect_uri': redirect_uri, 'state': raw_state})}"
+    return {"authorization_url": authorization_url, "expires_in_seconds": 600}
+
+
+@app.get("/api/v1/integrations/shopify/callback", tags=["Integrations"])
+def shopify_callback(request: Request, db: Session = Depends(get_db)):
+    params = dict(request.query_params)
+    secret, api_key = os.getenv("SHOPIFY_API_SECRET"), os.getenv("SHOPIFY_API_KEY")
+    if not secret or not api_key or not verify_shopify_hmac(params, secret):
+        raise HTTPException(status_code=400, detail="Invalid Shopify OAuth signature.")
+    shop, code, state = params.get("shop", "").lower(), params.get("code"), params.get("state")
+    if not valid_shop_domain(shop) or not code or not state:
+        raise HTTPException(status_code=400, detail="Incomplete Shopify OAuth callback.")
+    oauth_state = db.scalar(select(ShopifyOAuthState).where(ShopifyOAuthState.state_hash == hash_secret(state),
+        ShopifyOAuthState.shop_domain == shop, ShopifyOAuthState.used_at.is_(None)))
+    now = datetime.now(timezone.utc)
+    if not oauth_state or oauth_state.expires_at.replace(tzinfo=timezone.utc) <= now:
+        raise HTTPException(status_code=400, detail="Shopify OAuth state is invalid or expired.")
+    try:
+        response = httpx.post(f"https://{shop}/admin/oauth/access_token",
+            json={"client_id": api_key, "client_secret": secret, "code": code}, timeout=20.0)
+        response.raise_for_status()
+        token_data = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="Shopify token exchange failed.") from exc
+    access_token = token_data.get("access_token")
+    if not access_token:
+        raise HTTPException(status_code=502, detail="Shopify did not return an access token.")
+    encrypted = shopify_cipher().encrypt(access_token.encode()).decode()
+    connection = db.scalar(select(ShopifyConnection).where(ShopifyConnection.workspace_id == oauth_state.workspace_id))
+    if connection:
+        connection.shop_domain = shop
+        connection.access_token_encrypted = encrypted
+        connection.scopes = token_data.get("scope", "")
+        connection.connected_at = now
+    else:
+        db.add(ShopifyConnection(workspace_id=oauth_state.workspace_id, shop_domain=shop,
+            access_token_encrypted=encrypted, scopes=token_data.get("scope", "")))
+    oauth_state.used_at = now
+    db.commit()
+    return {"connected": True, "shop_domain": shop, "message": "Shopify is connected. Run catalogue sync from the dashboard."}
+
+
+@app.post("/api/v1/integrations/shopify/sync", tags=["Integrations"])
+def sync_shopify_catalogue(membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
+    connection = db.scalar(select(ShopifyConnection).where(ShopifyConnection.workspace_id == membership.workspace_id))
+    if not connection:
+        raise HTTPException(status_code=409, detail="Connect a Shopify store first.")
+    try:
+        access_token = shopify_cipher().decrypt(connection.access_token_encrypted.encode()).decode()
+    except InvalidToken as exc:
+        raise HTTPException(status_code=500, detail="Stored Shopify credentials cannot be decrypted. Reconnect the store.") from exc
+    url = f"https://{connection.shop_domain}/admin/api/2026-10/products.json?limit=250"
+    synced = 0
+    try:
+        for _ in range(10):
+            response = httpx.get(url, headers={"X-Shopify-Access-Token": access_token}, timeout=30.0)
+            response.raise_for_status()
+            data = response.json()
+            for item in data.get("products", []):
+                synced += upsert_shopify_product(db, membership.workspace_id, item)
+            next_url = response.links.get("next", {}).get("url")
+            if not next_url:
+                break
+            url = next_url
+        connection.last_synced_at = datetime.now(timezone.utc)
+        db.commit()
+    except (httpx.HTTPError, ValueError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=502, detail="Shopify catalogue sync failed. Check app scopes and store access.") from exc
+    return {"synced_variants": synced, "shop_domain": connection.shop_domain, "last_synced_at": connection.last_synced_at}
+
+
+@app.post("/api/v1/integrations/shopify/webhook", tags=["Integrations"])
+async def shopify_products_webhook(request: Request,
+    signature: str | None = Header(default=None, alias="X-Shopify-Hmac-Sha256"),
+    shop_domain: str | None = Header(default=None, alias="X-Shopify-Shop-Domain"),
+    topic: str | None = Header(default=None, alias="X-Shopify-Topic"),
+    db: Session = Depends(get_db)):
+    secret = os.getenv("SHOPIFY_API_SECRET")
+    raw = await request.body()
+    expected = base64.b64encode(hmac.new((secret or "").encode(), raw, hashlib.sha256).digest()).decode()
+    if not secret or not signature or not hmac.compare_digest(expected, signature):
+        raise HTTPException(status_code=401, detail="Invalid Shopify webhook signature.")
+    if not shop_domain or not valid_shop_domain(shop_domain):
+        raise HTTPException(status_code=400, detail="Invalid Shopify shop domain.")
+    connection = db.scalar(select(ShopifyConnection).where(ShopifyConnection.shop_domain == shop_domain.lower()))
+    if not connection:
+        return {"received": True, "ignored": True}
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid Shopify webhook payload.")
+    if topic in {"products/create", "products/update"}:
+        upsert_shopify_product(db, connection.workspace_id, payload)
+    elif topic == "products/delete":
+        product_id = str(payload.get("id", ""))
+        db.query(Product).filter(Product.workspace_id == connection.workspace_id,
+            Product.shopify_product_id == product_id).delete(synchronize_session=False)
+    else:
+        return {"received": True, "ignored": True}
+    db.commit()
+    return {"received": True}
 
 
 def verify_stripe_signature(payload: bytes, signature_header: str, secret: str) -> bool:
