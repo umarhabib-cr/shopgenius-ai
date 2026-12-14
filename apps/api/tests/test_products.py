@@ -315,3 +315,35 @@ def test_review_csv_import_validation_and_duplicate_handling(client):
     assert imported.json()["skipped_duplicates"] == 1
     assert len(imported.json()["errors"]) == 1
     assert client.get("/api/v1/reviews?sentiment=negative", headers=headers).json()[0]["rating"] == 2
+
+
+
+def test_shopping_assistant_recommendations_are_relevant_and_workspace_scoped(client):
+    owner = register(client, "assistant-owner@example.com", "Assistant Store")
+    other = register(client, "assistant-other@example.com", "Other Assistant Store")
+    headers = auth(owner["access_token"])
+    other_headers = auth(other["access_token"])
+    products = [
+        {"name": "Wireless Noise Cancelling Headphones", "sku": "AUDIO-01", "category": "Audio", "price": "89.99", "stock": 8, "description": "Bluetooth headphones with clear sound and long battery life"},
+        {"name": "Leather Laptop Backpack", "sku": "BAG-01", "category": "Bags", "price": "59.99", "stock": 3, "description": "Protective travel backpack for laptops"},
+        {"name": "Budget Wireless Earbuds", "sku": "AUDIO-02", "category": "Audio", "price": "29.99", "stock": 0, "description": "Compact wireless audio earbuds"},
+    ]
+    for item in products:
+        assert client.post("/api/v1/products", headers=headers, json=item).status_code == 201
+    private = client.post("/api/v1/products", headers=other_headers, json={
+        "name": "Wireless Headphones", "sku": "PRIVATE-1", "category": "Audio", "price": "10.00", "stock": 10
+    })
+    assert private.status_code == 201
+
+    response = client.post("/api/v1/assistant/recommendations", headers=headers, json={
+        "query": "wireless headphones", "category": "Audio", "max_price": "100.00", "limit": 5
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["method"] == "workspace_scoped_keyword_retrieval"
+    assert len(body["recommendations"]) == 2
+    assert body["recommendations"][0]["product"]["name"] == "Wireless Noise Cancelling Headphones"
+    assert all(item["product"]["name"] != "Wireless Headphones" for item in body["recommendations"])
+    assert client.post("/api/v1/assistant/recommendations", headers=headers, json={
+        "query": "backpack", "max_price": "20.00"
+    }).json()["recommendations"] == []
