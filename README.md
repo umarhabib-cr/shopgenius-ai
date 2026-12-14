@@ -4,7 +4,8 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 
 ## What's working in the current build
 
-- User registration and login with Argon2 password hashing and signed JWT access tokens.
+- User registration and login with Argon2 password hashing, short-lived JWT access tokens, HttpOnly refresh cookies and single-use refresh-token rotation.
+- Account recovery: generic password-reset requests, one-time expiring reset tokens, email verification tokens and session revocation after password changes. SMTP delivery is enabled by environment configuration.
 - Automatic owner workspace creation and membership records.
 - Tenant-scoped product catalogue and inventory summaries; users cannot read or modify another workspace's products.
 - Protected API endpoints with owner/admin write authorization.
@@ -203,3 +204,14 @@ These are internal/manual order records. The system does not charge customers, s
 ## Order-aware support lookup
 
 The authenticated workspace support endpoint `POST /api/v1/support/ask` can answer catalogue questions and retrieve an order only when both the order number and the customer's email match a record in the selected workspace. The response is limited to the order status, saved line items and recorded subtotal. It does not reveal orders across workspaces and does not claim payment, fulfilment-carrier or shipping events that are not integrated. This endpoint is intended for an authenticated store dashboard/support operator, not as a public unauthenticated customer API.
+
+
+## Account security and email delivery
+
+- Access tokens default to 15 minutes. Refresh sessions are random, SHA-256 hashed, stored server-side, rotated on refresh and revoked on logout or password reset. The refresh token is issued only as an HttpOnly cookie (`shopgenius_refresh`) scoped to `/api/v1/auth`; JavaScript cannot read it.
+- `POST /api/v1/auth/refresh` rotates the refresh cookie and returns a new access token. Replaying a rotated token is rejected.
+- `POST /api/v1/auth/logout` revokes the current refresh session and clears the cookie.
+- `POST /api/v1/auth/password-reset/request` always returns a generic response to avoid account enumeration. Reset links expire after 45 minutes and are single-use. Password reset revokes all active refresh sessions.
+- `POST /api/v1/auth/email-verification/request` and `POST /api/v1/auth/email-verification/confirm` issue and consume 24-hour single-use verification tokens. Email verification is recorded but is not yet enforced as a login gate.
+- Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` and `FRONTEND_URL` to send real email. Without SMTP, development mode exposes one-time tokens for local integration testing; production never returns raw tokens in API responses.
+- Production cookies are Secure. Keep frontend and API on the same site (for example, app.example.com and api.example.com) when using the default SameSite=Lax policy. CORS must list the exact frontend origin.
