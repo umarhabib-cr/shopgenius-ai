@@ -83,8 +83,8 @@ pytest -q
 3. AI content publishing workflow and saved content history.
 4. Stateful conversational product discovery and comparisons.
 5. Shopify integration, order-aware support and store policy knowledge base.
-6. Team invitations and workspace switching.
-7. Payments, advanced analytics, monitoring, backups and production hardening.
+6. Payments, advanced analytics, monitoring, backups and production hardening.
+7. Production operations, observability and full staging acceptance.
 
 
 
@@ -174,3 +174,14 @@ The initial baseline creates missing tables from the current ORM metadata. It do
 ## Current scope and production readiness
 
 This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication, variants, review ingestion/insights, product discovery, configurable AI copy generation and catalogue-grounded support are implemented. Shopify OAuth/sync, payments, order management, email delivery, password recovery, refresh-token rotation, team invitations, semantic review intelligence, support conversation history and a full analytics suite remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
+
+
+## Workspace team invitations
+
+Workspace owners and admins can manage invitations:
+- `POST /api/v1/workspaces/invitations` with `email` and `role` (`member` or `admin`) creates a seven-day, single-use invitation.
+- `GET /api/v1/workspaces/invitations` lists pending invitations for the selected workspace.
+- `POST /api/v1/workspaces/invitations/accept` accepts a token for the authenticated account only when its email matches the invitation.
+- `DELETE /api/v1/workspaces/invitations/{id}` revokes an invitation.
+
+The create endpoint returns the raw invitation token once for secure manual sharing. Tokens are stored as SHA-256 hashes. SMTP/email delivery and an in-app invite acceptance screen are not yet configured; do not send invitation tokens through public channels.
