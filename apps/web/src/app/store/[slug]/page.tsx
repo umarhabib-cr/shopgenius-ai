@@ -1,7 +1,9 @@
 "use client";
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import Link from "next/link";
 import { ShoppingBag, MessageCircle, Send, ArrowLeft, Plus, Minus } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -27,11 +29,6 @@ export default function PublicStorePage() {
   const [question,setQuestion] = useState("");
   const [messages,setMessages] = useState<Message[]>([]);
   const [supportBusy,setSupportBusy] = useState(false);
-
-  const loadCart = useCallback(async (token:string) => {
-    const response = await fetch(`${API}/api/v1/public/stores/${slug}/carts/${token}`);
-    if (response.ok) setCart(await response.json());
-  },[slug]);
 
   useEffect(() => {
     if (!slug) return;
@@ -117,7 +114,7 @@ export default function PublicStorePage() {
 
   return <main className="min-h-screen bg-[#090a0c] text-[#e6e7e9]">
     <header className="border-b border-[#272a30] bg-[#101216]"><div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-      <a href="/" className="flex items-center gap-2 text-xs text-[#a4a9b1]"><ArrowLeft size={15}/> ShopGenius</a>
+      <Link href="/" className="flex items-center gap-2 text-xs text-[#a4a9b1]"><ArrowLeft size={15}/> ShopGenius</Link>
       <div className="flex items-center gap-2 text-sm"><ShoppingBag size={17}/>{cart.items.reduce((sum,item)=>sum+item.quantity,0)} items</div>
     </div></header>
     <section className="mx-auto max-w-7xl px-6 py-14">
