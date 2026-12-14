@@ -2,48 +2,81 @@
 
 An AI-powered e-commerce intelligence platform for store owners and shoppers.
 
-## Product modules
+## What's working in the current build
 
-- **Store workspace:** product catalogue, inventory, review intelligence and store analytics.
-- **AI Content Studio:** generate and refine product titles, descriptions and SEO copy.
-- **Shopping assistant:** natural-language product discovery, comparisons and product Q&A.
-- **Support assistant:** grounded answers from the store catalogue with conversation context.
+- Product catalogue API: create, list, search, retrieve, update and delete products.
+- Inventory summary: product count, total units, stock value and low-stock count.
+- Connected dashboard: live API-backed catalogue, product creation, search and deletion.
+- PostgreSQL persistence through SQLAlchemy.
+- Docker Compose foundation for the web app, API and database.
+- FastAPI interactive API documentation.
+- GitHub Actions workflow for backend tests and frontend type/build checks.
+
+## Product API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/products` | List products; optional `?search=` |
+| POST | `/api/v1/products` | Create a product |
+| GET | `/api/v1/products/{id}` | Retrieve one product |
+| PATCH | `/api/v1/products/{id}` | Update product fields |
+| DELETE | `/api/v1/products/{id}` | Delete a product |
+| GET | `/api/v1/dashboard/summary` | Inventory metrics |
+
+The API validates input, enforces unique SKUs, returns useful 404/409 errors, and calculates inventory totals from stored product records.
 
 ## Architecture
 
 | Layer | Technology |
 |---|---|
 | Web application | Next.js App Router, React, TypeScript |
+| Styling | Tailwind CSS |
 | API | Python, FastAPI, Pydantic |
-| Database | PostgreSQL |
-| AI | Provider adapter for OpenAI / Gemini |
+| ORM / database | SQLAlchemy, PostgreSQL |
 | Local development | Docker Compose |
 
-The first milestone establishes a clean, self-hostable foundation. External AI, Shopify and payment integrations will be enabled through explicit environment configuration; no credentials are committed.
+## Run locally with Docker
 
-## Repository layout
-
-- `apps/web` — Next.js application
-- `apps/api` — FastAPI service
-- `infra` — local infrastructure
-- `docs` — architecture and development notes
-
-## Local development
-
-Copy `.env.example` to `.env`, then run:
+1. Copy `.env.example` to `.env`.
+2. Change the local database password in `.env`.
+3. Start the services:
 
 ```bash
 docker compose up --build
 ```
 
-Web: http://localhost:3000  
-API docs: http://localhost:8000/docs  
-Health: http://localhost:8000/health
+- Web dashboard: http://localhost:3000
+- API docs: http://localhost:8000/docs
+- Health endpoint: http://localhost:8000/health
 
-## Current milestone
+Stop services with `docker compose down`. Add `-v` only when you intentionally want to delete the local database volume.
 
-Foundation scaffold: app shells, API health endpoint, PostgreSQL service, Docker Compose and configuration examples. Feature work and automated tests follow in subsequent milestones.
+## Run backend tests locally
 
-## Security
+From `apps/api`:
 
-Never commit real API keys, passwords, tokens, customer data or production exports. Use least-privilege credentials and HTTPS in deployed environments.
+```bash
+pip install -r requirements.txt
+pytest -q
+```
+
+## Repository layout
+
+- `apps/web` — Next.js dashboard
+- `apps/api` — FastAPI service and product domain
+- `apps/api/tests` — API tests
+- `docs` — architecture and development notes
+
+## Roadmap
+
+1. Authentication, workspace tenancy and role-based access.
+2. Product editing, images and bulk catalogue import.
+3. Review ingestion, sentiment analysis and summaries.
+4. AI product content generation.
+5. Conversational product discovery and comparison.
+6. Store support assistant and Shopify integration.
+7. Analytics, integration hardening and production deployment.
+
+## Security notes
+
+Never commit real API keys, passwords, tokens, customer data or production exports. Use strong secrets, HTTPS, least-privilege credentials and tenant-scoped authorization before exposing this service publicly. The current build is a development foundation, not a production-hardened multi-tenant SaaS.
