@@ -1326,7 +1326,9 @@ def verify_stripe_signature(payload: bytes, signature_header: str, secret: str) 
 def currency_minor_units(amount: Decimal, currency: str) -> int:
     zero_decimal = {"BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF"}
     three_decimal = {"BHD", "JOD", "KWD", "OMR", "TND"}
-    exponent = 0 if currency.upper() in zero_decimal else 3 if currency.upper() in three_decimal else 2
+    if currency.upper() in three_decimal:
+        raise HTTPException(status_code=422, detail="Three-decimal currencies are not supported by the current two-decimal catalogue price schema.")
+    exponent = 0 if currency.upper() in zero_decimal else 2
     factor = Decimal(10) ** exponent
     return int((amount * factor).quantize(Decimal("1")))
 
