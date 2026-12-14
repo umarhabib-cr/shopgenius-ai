@@ -57,7 +57,7 @@ class Product(Base):
     image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     shopify_product_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     shopify_variant_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    shopify_inventory_item_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    shopify_inventory_item_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     category: Mapped[str] = mapped_column(String(100), nullable=False, default="General", index=True)
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
