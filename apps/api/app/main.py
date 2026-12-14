@@ -10,7 +10,7 @@ import secrets
 import uuid
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Response, UploadFile, status
+from fastapi import Cookie, Depends, FastAPI, File, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse
@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base, Membership, Order, OrderItem, Product, ProductVariant, Review, User, Workspace, WorkspaceInvitation
+from .models import AccountActionToken, Base, Membership, Order, OrderItem, Product, ProductVariant, RefreshSession, Review, User, Workspace, WorkspaceInvitation
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./shopgenius.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -29,7 +29,10 @@ engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=connect_ar
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-only-change-this-secret-before-deploying")
 ALGORITHM = "HS256"
-ACCESS_TOKEN_MINUTES = int(os.getenv("ACCESS_TOKEN_MINUTES", "60"))
+ACCESS_TOKEN_MINUTES = int(os.getenv("ACCESS_TOKEN_MINUTES", "15"))
+REFRESH_TOKEN_DAYS = int(os.getenv("REFRESH_TOKEN_DAYS", "30"))
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+REFRESH_COOKIE_NAME = "shopgenius_refresh"
 password_hash = PasswordHash.recommended()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
@@ -69,6 +72,23 @@ class RegisterInput(BaseModel):
 class LoginInput(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+
+
+class RefreshInput(BaseModel):
+    refresh_token: str | None = Field(default=None, min_length=32, max_length=300)
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=20, max_length=300)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
+class EmailVerificationConfirm(BaseModel):
+    token: str = Field(min_length=20, max_length=300)
 
 
 class UserRead(BaseModel):
@@ -311,6 +331,52 @@ def create_access_token(user_id: int) -> str:
     return jwt.encode({"sub": str(user_id), "exp": expires}, SECRET_KEY, algorithm=ALGORITHM)
 
 
+def hash_secret(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def issue_refresh_session(user: User, db: Session, response: Response) -> None:
+    raw = secrets.token_urlsafe(48)
+    db.add(RefreshSession(user_id=user.id, token_hash=hash_secret(raw),
+                          expires_at=datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_DAYS)))
+    db.commit()
+    response.set_cookie(REFRESH_COOKIE_NAME, raw, httponly=True,
+        secure=os.getenv("APP_ENV", "development").lower() == "production",
+        samesite="lax", max_age=REFRESH_TOKEN_DAYS * 86400, path="/api/v1/auth")
+
+
+def send_account_email(to_email: str, subject: str, body: str) -> bool:
+    host, sender = os.getenv("SMTP_HOST"), os.getenv("SMTP_FROM")
+    if not host or not sender:
+        return False
+    import smtplib
+    from email.message import EmailMessage
+    message = EmailMessage()
+    message["Subject"], message["From"], message["To"] = subject, sender, to_email
+    message.set_content(body)
+    with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=15) as smtp:
+        if os.getenv("SMTP_TLS", "true").lower() == "true":
+            smtp.starttls()
+        if os.getenv("SMTP_USER") and os.getenv("SMTP_PASSWORD"):
+            smtp.login(os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD"))
+        smtp.send_message(message)
+    return True
+
+
+def create_account_action_token(user: User, purpose: str, db: Session, expires: timedelta) -> str:
+    raw = secrets.token_urlsafe(40)
+    db.add(AccountActionToken(user_id=user.id, purpose=purpose, token_hash=hash_secret(raw),
+        expires_at=datetime.now(timezone.utc) + expires))
+    db.commit()
+    return raw
+
+
+def revoke_user_refresh_sessions(user_id: int, db: Session) -> None:
+    db.query(RefreshSession).filter(RefreshSession.user_id == user_id,
+        RefreshSession.revoked_at.is_(None)).update(
+            {RefreshSession.revoked_at: datetime.now(timezone.utc)}, synchronize_session=False)
+
+
 def auth_response(user: User, membership: Membership) -> AuthResponse:
     return AuthResponse(
         access_token=create_access_token(user.id),
@@ -385,7 +451,7 @@ def api_root() -> dict[str, str]:
 
 
 @app.post("/api/v1/auth/register", response_model=AuthResponse, status_code=201, tags=["Authentication"])
-def register(payload: RegisterInput, db: Session = Depends(get_db)):
+def register(payload: RegisterInput, response: Response, db: Session = Depends(get_db)):
     email = str(payload.email).lower()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -398,11 +464,18 @@ def register(payload: RegisterInput, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
     db.refresh(membership)
-    return auth_response(user, membership)
+    issue_refresh_session(user, db, response)
+    verification = create_account_action_token(user, "verify_email", db, timedelta(hours=24))
+    delivered = send_account_email(user.email, "Verify your ShopGenius AI email",
+        f"Verify your email: {FRONTEND_URL}/verify-email?token={verification}")
+    result = auth_response(user, membership)
+    if not delivered and os.getenv("APP_ENV", "development").lower() != "production":
+        result.verification_token = verification
+    return result
 
 
 @app.post("/api/v1/auth/login", response_model=AuthResponse, tags=["Authentication"])
-def login(payload: LoginInput, db: Session = Depends(get_db)):
+def login(payload: LoginInput, response: Response, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.email == str(payload.email).lower()))
     if not user or not password_hash.verify(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Incorrect email or password.", headers={"WWW-Authenticate": "Bearer"})
@@ -411,7 +484,104 @@ def login(payload: LoginInput, db: Session = Depends(get_db)):
     membership = db.scalar(select(Membership).where(Membership.user_id == user.id).order_by(Membership.id))
     if not membership:
         raise HTTPException(status_code=403, detail="No workspace membership is assigned.")
+    issue_refresh_session(user, db, response)
     return auth_response(user, membership)
+
+
+@app.post("/api/v1/auth/refresh", response_model=AuthResponse, tags=["Authentication"])
+def refresh_access_token(response: Response, db: Session = Depends(get_db),
+    refresh_cookie: str | None = Cookie(default=None, alias=REFRESH_COOKIE_NAME),
+    payload: RefreshInput | None = None):
+    raw = refresh_cookie or (payload.refresh_token if payload else None)
+    if not raw:
+        raise HTTPException(status_code=401, detail="Refresh session is missing.")
+    session = db.scalar(select(RefreshSession).where(RefreshSession.token_hash == hash_secret(raw)))
+    now = datetime.now(timezone.utc)
+    if not session or session.revoked_at is not None or session.expires_at.replace(tzinfo=timezone.utc) <= now:
+        raise HTTPException(status_code=401, detail="Refresh session is invalid, expired or already rotated.")
+    user = db.get(User, session.user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=401, detail="Account is unavailable.")
+    session.revoked_at = now
+    db.flush()
+    membership = db.scalar(select(Membership).where(Membership.user_id == user.id).order_by(Membership.id))
+    if not membership:
+        raise HTTPException(status_code=403, detail="No workspace membership is assigned.")
+    issue_refresh_session(user, db, response)
+    return auth_response(user, membership)
+
+
+@app.post("/api/v1/auth/logout", status_code=204, tags=["Authentication"])
+def logout(response: Response, db: Session = Depends(get_db),
+    refresh_cookie: str | None = Cookie(default=None, alias=REFRESH_COOKIE_NAME),
+    payload: RefreshInput | None = None):
+    raw = refresh_cookie or (payload.refresh_token if payload else None)
+    if raw:
+        session = db.scalar(select(RefreshSession).where(RefreshSession.token_hash == hash_secret(raw)))
+        if session and session.revoked_at is None:
+            session.revoked_at = datetime.now(timezone.utc)
+            db.commit()
+    response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/v1/auth")
+    return Response(status_code=204)
+
+
+@app.post("/api/v1/auth/password-reset/request", tags=["Authentication"])
+def request_password_reset(payload: PasswordResetRequest, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.email == str(payload.email).lower()))
+    result = {"message": "If the account exists, password reset instructions will be sent."}
+    if user and user.is_active:
+        raw = create_account_action_token(user, "password_reset", db, timedelta(minutes=45))
+        delivered = send_account_email(user.email, "Reset your ShopGenius AI password",
+            f"Reset your password: {FRONTEND_URL}/reset-password?token={raw}")
+        if not delivered and os.getenv("APP_ENV", "development").lower() != "production":
+            result["development_token"] = raw
+    return result
+
+
+@app.post("/api/v1/auth/password-reset/confirm", tags=["Authentication"])
+def confirm_password_reset(payload: PasswordResetConfirm, db: Session = Depends(get_db)):
+    action = db.scalar(select(AccountActionToken).where(AccountActionToken.token_hash == hash_secret(payload.token),
+        AccountActionToken.purpose == "password_reset", AccountActionToken.used_at.is_(None)))
+    now = datetime.now(timezone.utc)
+    if not action or action.expires_at.replace(tzinfo=timezone.utc) <= now:
+        raise HTTPException(status_code=400, detail="Password reset token is invalid or expired.")
+    user = db.get(User, action.user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=400, detail="Password reset token is invalid or expired.")
+    user.password_hash = password_hash.hash(payload.new_password)
+    action.used_at = now
+    revoke_user_refresh_sessions(user.id, db)
+    db.commit()
+    return {"message": "Password updated. Please sign in again."}
+
+
+@app.post("/api/v1/auth/email-verification/request", tags=["Authentication"])
+def request_email_verification(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if user.email_verified:
+        return {"message": "Email address is already verified."}
+    raw = create_account_action_token(user, "verify_email", db, timedelta(hours=24))
+    delivered = send_account_email(user.email, "Verify your ShopGenius AI email",
+        f"Verify your email: {FRONTEND_URL}/verify-email?token={raw}")
+    result = {"message": "Verification instructions have been sent when email delivery is configured."}
+    if not delivered and os.getenv("APP_ENV", "development").lower() != "production":
+        result["development_token"] = raw
+    return result
+
+
+@app.post("/api/v1/auth/email-verification/confirm", tags=["Authentication"])
+def confirm_email_verification(payload: EmailVerificationConfirm, db: Session = Depends(get_db)):
+    action = db.scalar(select(AccountActionToken).where(AccountActionToken.token_hash == hash_secret(payload.token),
+        AccountActionToken.purpose == "verify_email", AccountActionToken.used_at.is_(None)))
+    now = datetime.now(timezone.utc)
+    if not action or action.expires_at.replace(tzinfo=timezone.utc) <= now:
+        raise HTTPException(status_code=400, detail="Verification token is invalid or expired.")
+    user = db.get(User, action.user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=400, detail="Verification token is invalid or expired.")
+    user.email_verified = True
+    action.used_at = now
+    db.commit()
+    return {"message": "Email address verified."}
 
 
 @app.get("/api/v1/auth/me", response_model=AuthResponse, tags=["Authentication"])
