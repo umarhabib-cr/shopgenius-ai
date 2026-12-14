@@ -112,7 +112,7 @@ Send the token as `Authorization: Bearer <access_token>` for product and dashboa
 
 Before deployment, set a long, random `JWT_SECRET_KEY`, configure `CORS_ORIGINS` to your actual frontend origin(s), and serve the app over HTTPS. Access tokens currently expire after the configured `ACCESS_TOKEN_MINUTES`; refresh-token rotation, password reset, email verification, team invitations and workspace switching are not implemented yet.
 
-**Database upgrade warning:** this release changes the product schema to require `workspace_id`. The current startup table creation is intended for a fresh development database and is not a schema migration system. Do not point this version at an existing database containing earlier product rows without first backing it up and preparing a migration. Alembic migrations are a required follow-up before production upgrades.
+**Database upgrade warning:** the initial Alembic baseline creates missing tables from the current ORM metadata but does not transform arbitrary legacy columns or recover incompatible historical data. Back up any existing database before upgrading and review its schema first; a tailored data-preserving migration may be required for older installations.
 
 ## Security notes
 
