@@ -106,6 +106,7 @@ class WorkspaceRead(BaseModel):
 
 class AuthResponse(BaseModel):
     access_token: str
+    development_verification_token: str | None = None
     token_type: str = "bearer"
     user: UserRead
     workspace: WorkspaceRead
@@ -470,7 +471,7 @@ def register(payload: RegisterInput, response: Response, db: Session = Depends(g
         f"Verify your email: {FRONTEND_URL}/verify-email?token={verification}")
     result = auth_response(user, membership)
     if not delivered and os.getenv("APP_ENV", "development").lower() != "production":
-        result.verification_token = verification
+        result.development_verification_token = verification
     return result
 
 
@@ -522,7 +523,8 @@ def logout(response: Response, db: Session = Depends(get_db),
             session.revoked_at = datetime.now(timezone.utc)
             db.commit()
     response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/v1/auth")
-    return Response(status_code=204)
+    response.status_code = 204
+    return response
 
 
 @app.post("/api/v1/auth/password-reset/request", tags=["Authentication"])
