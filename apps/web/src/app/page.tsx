@@ -428,7 +428,7 @@ export default function Home() {
     finally { setSaving(false); }
   }
 
-  function signOut() { void apiFetch(`${API_URL}/api/v1/auth/logout`, { method: "POST", credentials: "include" }); window.localStorage.removeItem("shopgenius_access_token"); window.localStorage.removeItem("shopgenius_workspace_id"); setWorkspaces([]); setSelectedWorkspaceId(""); setToken(null); setProducts([]); setSummary({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0, total_orders: 0, pending_orders: 0, cancelled_orders: 0, fulfilled_revenue: "0" }); }
+  function signOut() { void apiFetch(`${API_URL}/api/v1/auth/logout`, { method: "POST", credentials: "include" }); window.localStorage.removeItem("shopgenius_access_token"); window.localStorage.removeItem("shopgenius_workspace_id"); setWorkspaces([]); setSelectedWorkspaceId(""); setToken(null); setProducts([]); setSummary({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0, total_orders: 0, pending_orders: 0, cancelled_orders: 0, fulfilled_revenue: "0", paid_orders: 0, paid_revenue: "0" }); }
 
   function beginEdit(product: Product) {
     setEditingId(product.id);
