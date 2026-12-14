@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Bot, Boxes, ChartNoAxesCombined, LoaderCircle, MessageSquareText, PackagePlus, Pencil, Search, Sparkles, Trash2 } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -90,6 +90,7 @@ export default function Home() {
   const [orderForm, setOrderForm] = useState({ customer_name: "", customer_email: "", product_id: "", quantity: "1" });
   const [orderError, setOrderError] = useState("");
   const [orderSaving, setOrderSaving] = useState(false);
+  const refreshPromise = useRef<Promise<string | null> | null>(null);
   const [shopDomain, setShopDomain] = useState("");
   const [shopifyStatus, setShopifyStatus] = useState<ShopifyStatus | null>(null);
   const [shopifyError, setShopifyError] = useState("");
@@ -104,12 +105,17 @@ export default function Home() {
     const request = () => fetch(input, { ...init, headers, credentials: "include" });
     const response = await request();
     if (response.status !== 401 || String(input).includes("/api/v1/auth/")) return response;
-    const refreshed = await fetch(`${API_URL}/api/v1/auth/refresh`, { method: "POST", credentials: "include" });
-    if (!refreshed.ok) return response;
-    const payload = await refreshed.json();
-    window.localStorage.setItem("shopgenius_access_token", payload.access_token);
-    setToken(payload.access_token);
-    headers.set("Authorization", `Bearer ${payload.access_token}`);
+    if (!refreshPromise.current) {
+      refreshPromise.current = fetch(`${API_URL}/api/v1/auth/refresh`, { method: "POST", credentials: "include" })
+        .then(async refreshed => refreshed.ok ? (await refreshed.json()).access_token as string : null)
+        .catch(() => null)
+        .finally(() => { refreshPromise.current = null; });
+    }
+    const refreshedToken = await refreshPromise.current;
+    if (!refreshedToken) return response;
+    window.localStorage.setItem("shopgenius_access_token", refreshedToken);
+    setToken(refreshedToken);
+    headers.set("Authorization", `Bearer ${refreshedToken}`);
     return request();
   };
 
