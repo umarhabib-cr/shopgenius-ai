@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowUpRight, Bot, Boxes, ChartNoAxesCombined, LoaderCircle, MessageSquareText, PackagePlus, Pencil, Search, Sparkles, Trash2 } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -598,7 +599,7 @@ export default function Home() {
   return <main className="min-h-screen px-5 py-7 md:px-10">
     <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-[var(--border)] pb-5">
       <a href="#" className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-raised)]"><Sparkles size={19} /></div><div><p className="font-semibold tracking-wide">SHOPGENIUS <span className="text-[var(--muted)]">AI</span></p><p className="text-xs text-[var(--muted)]">COMMERCE INTELLIGENCE</p></div></a>
-      <div className="flex items-center gap-2"><a href="/store-settings" className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Store settings</a><a href="/operations" className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Order operations</a><span className="hidden text-xs text-[var(--muted)] sm:inline">STORE WORKSPACE</span><button onClick={() => void requestEmailVerification()} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Verify email</button><span className="size-2 rounded-full bg-emerald-400" /><button onClick={signOut} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Sign out</button></div>
+      <div className="flex items-center gap-2"><Link href="/store-settings" className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Store settings</Link><Link href="/operations" className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Order operations</Link><span className="hidden text-xs text-[var(--muted)] sm:inline">STORE WORKSPACE</span><button onClick={() => void requestEmailVerification()} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Verify email</button><span className="size-2 rounded-full bg-emerald-400" /><button onClick={signOut} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Sign out</button></div>
     </header>
     {authNotice && <p role="status" className="mx-auto mt-4 max-w-7xl break-all rounded-lg border border-[var(--border)] p-3 text-xs text-[var(--muted)]">{authNotice}</p>}
 
