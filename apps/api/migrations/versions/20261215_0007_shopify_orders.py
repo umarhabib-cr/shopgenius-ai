@@ -20,7 +20,7 @@ def upgrade():
             op.add_column("orders", sa.Column("external_order_id", sa.String(80), nullable=True))
         indexes = {index["name"] for index in inspect(bind).get_indexes("orders")}
         if "ix_orders_external_order_id" not in indexes:
-            op.create_index("ix_orders_external_order_id", "orders", ["external_order_id"], unique=True)
+            op.create_index("ix_orders_external_order_id", "orders", ["workspace_id", "external_order_id"], unique=True)
 
 
 def downgrade():
