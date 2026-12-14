@@ -116,6 +116,10 @@ def save_storefront_settings(payload: StorefrontSettingsInput, membership: Membe
         raise HTTPException(status_code=409, detail="That storefront URL is already in use.")
     values = payload.model_dump()
     values["currency"] = values["currency"].upper()
+    # Stripe webhook validation uses the deployment currency; prevent mismatches.
+    if os.getenv("STRIPE_SECRET_KEY") and values["currency"].lower() != os.getenv("STORE_CURRENCY", "usd").lower():
+        raise HTTPException(status_code=422, detail="Storefront currency must match STORE_CURRENCY while Stripe is enabled.")
+    currency_minor_units(Decimal("1.00"), values["currency"].lower())
     if store:
         for key, value in values.items():
             setattr(store, key, value)
