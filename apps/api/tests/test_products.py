@@ -494,3 +494,86 @@ def test_workspace_invitation_permissions_and_duplicate_pending_invites(client):
     assert client.delete(f"/api/v1/workspaces/invitations/{listed.json()[0]['id']}",
         headers=owner_headers).status_code == 204
     assert client.get("/api/v1/workspaces/invitations", headers=owner_headers).json() == []
+
+
+
+def test_order_creation_reserves_stock_and_cancellation_restores_it(client):
+    account = register(client, "orders@example.com", "Orders Workspace")
+    headers = auth(account["access_token"])
+    product = client.post("/api/v1/products", headers=headers, json={
+        "name": "Order Product", "sku": "ORDER-001", "price": "12.50", "stock": 10
+    }).json()
+
+    created = client.post("/api/v1/orders", headers=headers, json={
+        "customer_name": "Example Customer",
+        "customer_email": "customer@example.com",
+        "items": [
+            {"product_id": product["id"], "quantity": 2},
+            {"product_id": product["id"], "quantity": 1},
+        ],
+    })
+    assert created.status_code == 201
+    order = created.json()
+    assert order["status"] == "pending"
+    assert order["subtotal"] == "37.50"
+    assert len(order["items"]) == 1
+    assert order["items"][0]["quantity"] == 3
+
+    updated_product = client.get(f"/api/v1/products/{product['id']}", headers=headers).json()
+    assert updated_product["stock"] == 7
+    assert client.get("/api/v1/orders", headers=headers).headers["X-Total-Count"] == "1"
+
+    cancelled = client.patch(f"/api/v1/orders/{order['id']}/status",
+        headers=headers, json={"status": "cancelled"})
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+    restored = client.get(f"/api/v1/products/{product['id']}", headers=headers).json()
+    assert restored["stock"] == 10
+
+    repeated = client.patch(f"/api/v1/orders/{order['id']}/status",
+        headers=headers, json={"status": "cancelled"})
+    assert repeated.status_code == 200
+    assert client.get(f"/api/v1/products/{product['id']}", headers=headers).json()["stock"] == 10
+
+
+def test_order_stock_validation_and_workspace_isolation(client):
+    owner = register(client, "order-owner@example.com", "Order Owner Workspace")
+    other = register(client, "order-other@example.com", "Order Other Workspace")
+    owner_headers = auth(owner["access_token"])
+    other_headers = auth(other["access_token"])
+    product = client.post("/api/v1/products", headers=owner_headers, json={
+        "name": "Limited Item", "sku": "LIMITED-ORDER", "price": "9.00", "stock": 2
+    }).json()
+
+    insufficient = client.post("/api/v1/orders", headers=owner_headers, json={
+        "customer_name": "Customer", "items": [{"product_id": product["id"], "quantity": 3}]
+    })
+    assert insufficient.status_code == 409
+    assert client.get(f"/api/v1/products/{product['id']}", headers=owner_headers).json()["stock"] == 2
+
+    foreign = client.post("/api/v1/orders", headers=other_headers, json={
+        "customer_name": "Customer", "items": [{"product_id": product["id"], "quantity": 1}]
+    })
+    assert foreign.status_code == 404
+    assert client.get("/api/v1/orders", headers=other_headers).json() == []
+    assert client.post("/api/v1/orders", json={
+        "customer_name": "Unauthenticated", "items": [{"product_id": product["id"], "quantity": 1}]
+    }).status_code == 401
+
+
+def test_fulfilled_order_cannot_be_cancelled_or_restore_stock_twice(client):
+    account = register(client, "fulfilled@example.com", "Fulfilled Workspace")
+    headers = auth(account["access_token"])
+    product = client.post("/api/v1/products", headers=headers, json={
+        "name": "Fulfil Product", "sku": "FULFIL-001", "price": "5.00", "stock": 5
+    }).json()
+    order = client.post("/api/v1/orders", headers=headers, json={
+        "customer_name": "Customer", "items": [{"product_id": product["id"], "quantity": 2}]
+    }).json()
+    fulfilled = client.patch(f"/api/v1/orders/{order['id']}/status",
+        headers=headers, json={"status": "fulfilled"})
+    assert fulfilled.status_code == 200
+    blocked = client.patch(f"/api/v1/orders/{order['id']}/status",
+        headers=headers, json={"status": "cancelled"})
+    assert blocked.status_code == 409
+    assert client.get(f"/api/v1/products/{product['id']}", headers=headers).json()["stock"] == 3
