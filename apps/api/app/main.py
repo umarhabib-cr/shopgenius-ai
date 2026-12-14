@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 import csv
+import hashlib
 import io
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -20,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base, Membership, Product, ProductVariant, Review, User, Workspace
+from .models import Base, Membership, Product, ProductVariant, Review, User, Workspace, WorkspaceInvitation
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./shopgenius.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -89,6 +90,23 @@ class AuthResponse(BaseModel):
     user: UserRead
     workspace: WorkspaceRead
 
+
+
+
+class InvitationCreate(BaseModel):
+    email: EmailStr
+    role: str = Field(default="member", pattern="^(member|admin)$")
+
+
+class InvitationAccept(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+class InvitationRead(BaseModel):
+    id: int
+    invited_email: EmailStr
+    role: str
+    expires_at: datetime
 
 class ProductCreate(BaseModel):
     name: str = Field(min_length=2, max_length=160)
@@ -358,6 +376,101 @@ def login(payload: LoginInput, db: Session = Depends(get_db)):
 @app.get("/api/v1/auth/me", response_model=AuthResponse, tags=["Authentication"])
 def me(user: User = Depends(get_current_user), membership: Membership = Depends(get_current_membership)):
     return auth_response(user, membership)
+
+
+
+
+@app.post("/api/v1/workspaces/invitations", status_code=201, tags=["Workspaces"])
+def create_workspace_invitation(
+    payload: InvitationCreate,
+    membership: Membership = Depends(require_manager),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    email = str(payload.email).lower()
+    if db.scalar(select(Membership.id).join(User).where(
+        Membership.workspace_id == membership.workspace_id, User.email == email
+    )):
+        raise HTTPException(status_code=409, detail="This user is already a workspace member.")
+    pending = db.scalar(select(WorkspaceInvitation).where(
+        WorkspaceInvitation.workspace_id == membership.workspace_id,
+        WorkspaceInvitation.invited_email == email,
+        WorkspaceInvitation.accepted_at.is_(None),
+        WorkspaceInvitation.expires_at > datetime.now(timezone.utc),
+    ))
+    if pending:
+        raise HTTPException(status_code=409, detail="A pending invitation already exists for this email.")
+    raw_token = secrets.token_urlsafe(36)
+    invitation = WorkspaceInvitation(
+        workspace_id=membership.workspace_id,
+        invited_email=email,
+        role=payload.role,
+        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        created_by_user_id=user.id,
+    )
+    db.add(invitation)
+    db.commit()
+    db.refresh(invitation)
+    return {"id": invitation.id, "invited_email": invitation.invited_email, "role": invitation.role,
+            "expires_at": invitation.expires_at, "invitation_token": raw_token,
+            "delivery": "manual_share", "message": "Share this one-time token securely with the invited user. Email delivery is not configured."}
+
+
+@app.get("/api/v1/workspaces/invitations", response_model=list[InvitationRead], tags=["Workspaces"])
+def list_workspace_invitations(
+    membership: Membership = Depends(require_manager), db: Session = Depends(get_db)
+):
+    return db.scalars(select(WorkspaceInvitation).where(
+        WorkspaceInvitation.workspace_id == membership.workspace_id,
+        WorkspaceInvitation.accepted_at.is_(None),
+        WorkspaceInvitation.expires_at > datetime.now(timezone.utc),
+    ).order_by(WorkspaceInvitation.created_at.desc())).all()
+
+
+@app.post("/api/v1/workspaces/invitations/accept", status_code=201, tags=["Workspaces"])
+def accept_workspace_invitation(
+    payload: InvitationAccept,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    digest = hashlib.sha256(payload.token.encode()).hexdigest()
+    invitation = db.scalar(select(WorkspaceInvitation).where(WorkspaceInvitation.token_hash == digest))
+    if not invitation or invitation.accepted_at is not None:
+        raise HTTPException(status_code=404, detail="Invitation is invalid or has already been used.")
+    expires = invitation.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="Invitation has expired.")
+    if user.email.lower() != invitation.invited_email.lower():
+        raise HTTPException(status_code=403, detail="This invitation was issued to a different email address.")
+    existing = db.scalar(select(Membership.id).where(
+        Membership.user_id == user.id, Membership.workspace_id == invitation.workspace_id
+    ))
+    if existing:
+        raise HTTPException(status_code=409, detail="You are already a member of this workspace.")
+    db.add(Membership(user_id=user.id, workspace_id=invitation.workspace_id, role=invitation.role))
+    invitation.accepted_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"workspace_id": invitation.workspace_id, "role": invitation.role, "status": "accepted"}
+
+
+@app.delete("/api/v1/workspaces/invitations/{invitation_id}", status_code=204, tags=["Workspaces"])
+def revoke_workspace_invitation(
+    invitation_id: int,
+    membership: Membership = Depends(require_manager),
+    db: Session = Depends(get_db),
+):
+    invitation = db.scalar(select(WorkspaceInvitation).where(
+        WorkspaceInvitation.id == invitation_id,
+        WorkspaceInvitation.workspace_id == membership.workspace_id,
+    ))
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitation not found.")
+    db.delete(invitation)
+    db.commit()
+    return Response(status_code=204)
 
 
 @app.get("/api/v1/workspaces", response_model=list[WorkspaceRead], tags=["Workspaces"])
