@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 import csv
 import hashlib
+import hmac
 import io
+import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import os
@@ -19,6 +21,7 @@ from jose import JWTError, jwt
 from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import create_engine, func, select, text
+import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
 from .models import AccountActionToken, Base, Membership, Order, OrderItem, Product, ProductVariant, RefreshSession, Review, User, Workspace, WorkspaceInvitation
@@ -247,6 +250,7 @@ class OrderRead(BaseModel):
     customer_name: str
     customer_email: EmailStr | None
     status: str
+    payment_status: str
     subtotal: Decimal
     notes: str
     created_at: datetime
@@ -955,6 +959,8 @@ def update_order_status(
         return order
     if order.status != "pending":
         raise HTTPException(status_code=409, detail="Only pending orders can be fulfilled or cancelled.")
+    if payload.status == "cancelled" and order.payment_status == "paid":
+        raise HTTPException(status_code=409, detail="Paid orders require a verified refund before cancellation.")
     if payload.status == "cancelled":
         for item in order.items:
             if item.product_id is not None:
@@ -968,6 +974,105 @@ def update_order_status(
     db.commit()
     db.refresh(order)
     return order
+
+
+
+def verify_stripe_signature(payload: bytes, signature_header: str, secret: str) -> bool:
+    parts = {}
+    for item in signature_header.split(","):
+        if "=" in item:
+            key, value = item.split("=", 1)
+            parts.setdefault(key, []).append(value)
+    timestamp = (parts.get("t") or [None])[0]
+    signatures = parts.get("v1", [])
+    if not timestamp or not signatures:
+        return False
+    try:
+        if abs(datetime.now(timezone.utc).timestamp() - int(timestamp)) > 300:
+            return False
+    except ValueError:
+        return False
+    expected = hmac.new(secret.encode(), f"{timestamp}.".encode() + payload, hashlib.sha256).hexdigest()
+    return any(hmac.compare_digest(expected, candidate) for candidate in signatures)
+
+
+@app.post("/api/v1/orders/{order_id}/checkout", tags=["Payments"])
+def create_stripe_checkout(order_id: int, membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
+    secret = os.getenv("STRIPE_SECRET_KEY")
+    if not secret:
+        raise HTTPException(status_code=503, detail="Stripe checkout is not configured. Set STRIPE_SECRET_KEY first.")
+    order = db.scalar(select(Order).where(Order.id == order_id, Order.workspace_id == membership.workspace_id).with_for_update())
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    if order.status != "pending":
+        raise HTTPException(status_code=409, detail="Only pending orders can be checked out.")
+    if order.payment_status == "paid":
+        raise HTTPException(status_code=409, detail="This order is already paid.")
+    if order.stripe_checkout_url and order.payment_status == "checkout_pending":
+        return {"checkout_url": order.stripe_checkout_url, "payment_status": order.payment_status}
+    currency = os.getenv("STORE_CURRENCY", "usd").lower()
+    fields = [
+        ("mode", "payment"),
+        ("success_url", os.getenv("PAYMENT_SUCCESS_URL", f"{FRONTEND_URL}/?payment=success")),
+        ("cancel_url", os.getenv("PAYMENT_CANCEL_URL", f"{FRONTEND_URL}/?payment=cancelled")),
+        ("client_reference_id", str(order.id)),
+        ("metadata[order_id]", str(order.id)),
+        ("metadata[workspace_id]", str(order.workspace_id)),
+        ("line_items[0][price_data][currency]", currency),
+        ("line_items[0][price_data][product_data][name]", f"ShopGenius order {order.order_number}"),
+        ("line_items[0][price_data][unit_amount]", str(int((order.subtotal * 100).quantize(Decimal("1"))))),
+        ("line_items[0][quantity]", "1"),
+    ]
+    if order.customer_email:
+        fields.append(("customer_email", order.customer_email))
+    try:
+        response = httpx.post("https://api.stripe.com/v1/checkout/sessions", data=fields,
+            auth=(secret, ""), headers={"Idempotency-Key": f"shopgenius-order-{order.id}"}, timeout=20.0)
+        response.raise_for_status()
+        session_data = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="Stripe could not create a checkout session.") from exc
+    if not session_data.get("id") or not session_data.get("url"):
+        raise HTTPException(status_code=502, detail="Stripe returned an incomplete checkout session.")
+    order.stripe_session_id = session_data["id"]
+    order.stripe_checkout_url = session_data["url"]
+    order.payment_status = "checkout_pending"
+    db.commit()
+    return {"checkout_url": order.stripe_checkout_url, "payment_status": order.payment_status}
+
+
+@app.post("/api/v1/payments/stripe/webhook", tags=["Payments"])
+async def stripe_payment_webhook(request: Request, stripe_signature: str | None = Header(default=None, alias="Stripe-Signature"), db: Session = Depends(get_db)):
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET")
+    if not webhook_secret:
+        raise HTTPException(status_code=503, detail="Stripe webhook verification is not configured.")
+    raw = await request.body()
+    if not stripe_signature or not verify_stripe_signature(raw, stripe_signature, webhook_secret):
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature.")
+    try:
+        event = json.loads(raw)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid webhook payload.")
+    event_type = event.get("type")
+    session_data = (event.get("data") or {}).get("object") or {}
+    if event_type in {"checkout.session.completed", "checkout.session.expired"}:
+        metadata = session_data.get("metadata") or {}
+        try:
+            order_id, workspace_id = int(metadata.get("order_id", "")), int(metadata.get("workspace_id", ""))
+        except (TypeError, ValueError):
+            return {"received": True, "ignored": True}
+        order = db.scalar(select(Order).where(Order.id == order_id, Order.workspace_id == workspace_id))
+        if order and order.stripe_session_id == session_data.get("id"):
+            if event_type == "checkout.session.completed" and session_data.get("payment_status") == "paid":
+                expected_amount = int((order.subtotal * 100).quantize(Decimal("1")))
+                if session_data.get("amount_total") != expected_amount or session_data.get("currency", "").lower() != os.getenv("STORE_CURRENCY", "usd").lower():
+                    raise HTTPException(status_code=400, detail="Stripe amount or currency does not match this order.")
+                order.payment_status = "paid"
+                order.paid_at = datetime.now(timezone.utc)
+            elif event_type == "checkout.session.expired" and order.payment_status != "paid":
+                order.payment_status = "failed"
+            db.commit()
+    return {"received": True}
 
 
 @app.get("/api/v1/dashboard/summary", tags=["Dashboard"])
