@@ -804,3 +804,19 @@ def test_shopify_order_import_is_idempotent_and_does_not_double_reserve_stock(cl
     assert listed.status_code == 200
     assert len(listed.json()) == 1
     assert listed.json()[0]["source"] == "shopify"
+
+
+def test_email_verification_gate_can_be_enforced_for_login(client, monkeypatch):
+    registered = register(client, "verified-gate@example.com", "Verified Gate Workspace")
+    monkeypatch.setenv("REQUIRE_EMAIL_VERIFICATION", "true")
+    blocked = client.post("/api/v1/auth/login", json={
+        "email": "verified-gate@example.com", "password": "correct-horse-battery"
+    })
+    assert blocked.status_code == 403
+    token = registered["development_verification_token"]
+    confirmed = client.post("/api/v1/auth/email-verification/confirm", json={"token": token})
+    assert confirmed.status_code == 200
+    allowed = client.post("/api/v1/auth/login", json={
+        "email": "verified-gate@example.com", "password": "correct-horse-battery"
+    })
+    assert allowed.status_code == 200
