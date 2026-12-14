@@ -534,6 +534,11 @@ def test_order_creation_reserves_stock_and_cancellation_restores_it(client):
         headers=headers, json={"status": "cancelled"})
     assert repeated.status_code == 200
     assert client.get(f"/api/v1/products/{product['id']}", headers=headers).json()["stock"] == 10
+    summary = client.get("/api/v1/dashboard/summary", headers=headers).json()
+    assert summary["total_orders"] == 1
+    assert summary["pending_orders"] == 0
+    assert summary["cancelled_orders"] == 1
+    assert summary["fulfilled_revenue"] == "0.00"
 
 
 def test_order_stock_validation_and_workspace_isolation(client):
