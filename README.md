@@ -13,6 +13,7 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - Inventory and sales summary: product count, total units, stock value, low-stock count, order counts and fulfilled-order revenue.
 - Order management: workspace-scoped manual orders, immutable item/price snapshots, stock reservation, fulfilment and cancellation with stock restoration.
 - Stripe Checkout integration: hosted payment-session creation, signed webhook verification, amount/currency validation and payment-state tracking. Live checkout requires merchant credentials.
+- Shopify integration: signed OAuth state/HMAC validation, encrypted offline access tokens, catalogue/variant sync and signed product create/update/delete webhooks.
 - Review intelligence API: manual review ingestion, CSV import with row validation and duplicate detection, workspace-safe review filtering, rating and sentiment summaries, and recurring positive/negative terms.
 - Shopping assistant: workspace-scoped product recommendations plus catalogue-grounded support answers with strict limits on unsupported order and policy claims.
 - AI Content Studio: configurable OpenAI/Gemini product copy generation for descriptions, SEO titles, meta descriptions and feature bullets; generated copy is returned for review and is not auto-published.
@@ -224,3 +225,12 @@ The authenticated workspace support endpoint `POST /api/v1/support/ask` can answ
 - `POST /api/v1/payments/stripe/webhook` verifies Stripe's timestamped HMAC signature, matches the checkout session and workspace metadata, checks amount and currency, and records paid/expired states. A paid order cannot be cancelled without a verified refund flow.
 - Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STORE_CURRENCY`, `PAYMENT_SUCCESS_URL` and `PAYMENT_CANCEL_URL`. Configure the Stripe webhook endpoint to the API URL above and subscribe to `checkout.session.completed` and `checkout.session.expired`.
 - Stripe keys are never returned to the browser. The frontend redirects to Stripe-hosted checkout. No live transaction can be exercised until valid merchant credentials and webhook configuration are supplied.
+
+
+## Shopify integration
+
+- `GET /api/v1/integrations/shopify/connect?shop=your-store.myshopify.com` starts the protected OAuth flow for the selected workspace. The callback validates Shopify's HMAC and the one-time 10-minute state before exchanging the authorization code.
+- Offline access tokens are encrypted at rest using a Fernet key derived from `JWT_SECRET_KEY`. Changing that secret requires reconnecting the Shopify store.
+- `POST /api/v1/integrations/shopify/sync` imports product variants into the workspace catalogue. `POST /api/v1/integrations/shopify/webhook` verifies Shopify's webhook HMAC and applies product create/update/delete events.
+- Configure `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_SCOPES` and a public HTTPS `APP_URL`. In the Shopify app configuration, set the OAuth redirect URL to `{APP_URL}/api/v1/integrations/shopify/callback` and webhook delivery URL to `{APP_URL}/api/v1/integrations/shopify/webhook`. The app needs `read_products`, `read_inventory` and `write_webhooks` scopes. Install/reinstall after changing scopes.
+- Product sync maps each Shopify variant to a local catalogue product. This is a catalogue import, not a full Shopify order, customer, fulfilment or inventory-writeback integration.
