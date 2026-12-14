@@ -809,7 +809,7 @@ def dashboard_summary(membership: Membership = Depends(get_current_membership), 
     total_orders = db.scalar(select(func.count(Order.id)).where(order_scope)) or 0
     pending_orders = db.scalar(select(func.count(Order.id)).where(order_scope, Order.status == "pending")) or 0
     cancelled_orders = db.scalar(select(func.count(Order.id)).where(order_scope, Order.status == "cancelled")) or 0
-    fulfilled_revenue = db.scalar(select(func.coalesce(func.sum(Order.subtotal), 0)).where(order_scope, Order.status == "fulfilled")) or 0
+    fulfilled_revenue = Decimal(str(db.scalar(select(func.coalesce(func.sum(Order.subtotal), 0)).where(order_scope, Order.status == "fulfilled")) or 0)).quantize(Decimal("0.01"))
     return {
         "total_products": total_products,
         "total_units": total_units,
