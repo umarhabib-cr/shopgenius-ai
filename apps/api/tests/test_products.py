@@ -917,3 +917,25 @@ def test_support_accepts_recent_conversation_context(client, monkeypatch):
     })
     assert response.status_code == 200
     assert response.json()["provider"] == "catalogue_fallback"
+
+
+def test_email_required_registration_does_not_issue_access_or_refresh_session(client, monkeypatch):
+    monkeypatch.setenv("REQUIRE_EMAIL_VERIFICATION", "true")
+    response = client.post("/api/v1/auth/register", json={
+        "email": "gated-register@example.com", "full_name": "Gated User",
+        "password": "correct-horse-battery", "workspace_name": "Gated Workspace",
+    })
+    assert response.status_code == 201
+    body = response.json()
+    assert body["access_token"] == ""
+    assert body["development_verification_token"]
+    assert client.cookies.get("shopgenius_refresh") is None
+    assert client.post("/api/v1/auth/login", json={
+        "email": "gated-register@example.com", "password": "correct-horse-battery"
+    }).status_code == 403
+    verified = client.post("/api/v1/auth/email-verification/confirm",
+        json={"token": body["development_verification_token"]})
+    assert verified.status_code == 200
+    assert client.post("/api/v1/auth/login", json={
+        "email": "gated-register@example.com", "password": "correct-horse-battery"
+    }).status_code == 200
