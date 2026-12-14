@@ -774,7 +774,7 @@ def test_shopify_order_import_is_idempotent_and_does_not_double_reserve_stock(cl
     }).json()
     db = client.testing_session()
     local_product = db.get(main.Product, product["id"])
-    local_product.shopify_variant_id = "variant-9001"
+    local_product.shopify_variant_id = "9001"
     local_product.shopify_product_id = "product-900"
     db.commit()
     payload = {
