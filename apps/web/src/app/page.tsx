@@ -485,6 +485,7 @@ export default function Home() {
       const response = await apiFetch(`${API_URL}/api/v1/auth/${authMode}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(authMode === "register" ? authForm : { email: authForm.email, password: authForm.password }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Authentication failed.");
       if (!body.access_token) {
+        if (body.development_verification_token) setVerifyToken(body.development_verification_token);
         setAuthNotice(body.development_verification_token
           ? "Account created. Development email verification token: " + body.development_verification_token
           : "Account created. Verify your email before signing in.");
