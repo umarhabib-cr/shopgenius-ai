@@ -258,7 +258,7 @@ export default function Home() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail || "Support assistant failed.");
-      setSupportHistory(current => [...current, { role: "user", content: supportQuestion }, { role: "assistant", content: body.answer }].slice(-10));
+      setSupportHistory(current => [...current, { role: "user" as const, content: supportQuestion }, { role: "assistant" as const, content: body.answer }].slice(-10));
       setSupportAnswer(body);
       setSupportQuestion("");
     } catch (err) { setSupportError(err instanceof Error ? err.message : "Support assistant failed."); }
