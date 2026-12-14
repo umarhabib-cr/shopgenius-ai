@@ -185,7 +185,7 @@ The initial baseline creates missing tables from the current ORM metadata. It do
 
 ## Current scope and production readiness
 
-The core self-hostable application now includes a public storefront and cart, persistent shopper support conversations, a store-policy knowledge base, saved AI content drafts, provider-backed review summaries, shipment records and tracking refresh, Stripe partial/full refunds, Shopify inventory write-back, advanced order metrics, scheduled local backups and basic request instrumentation. Real provider functionality remains inactive until credentials and public webhook URLs are configured. The in-process rate limiter is not distributed, backups are local and unencrypted by default, and carrier label purchasing, tax calculation, Shopify refund sync, LLM-ranked recommendations, centralized monitoring and staging acceptance remain outstanding. This is not yet a fully production-hardened SaaS.
+The core self-hostable application now includes a public storefront and cart, persistent shopper support conversations, a store-policy knowledge base, saved AI content drafts, provider-backed review summaries, shipment records and tracking refresh, Stripe partial/full refunds, Shopify inventory write-back, advanced order metrics, scheduled local backups and basic request instrumentation. Real provider functionality remains inactive until credentials and public webhook URLs are configured. The in-process rate limiter is not distributed, backups are local and unencrypted by default, and carrier label purchasing, tax calculation, Shopify refund sync, centralized monitoring and staging acceptance remain outstanding. This is not yet a fully production-hardened SaaS.
 
 
 ## Workspace team invitations
