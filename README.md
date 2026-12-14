@@ -12,6 +12,7 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - Product catalogue API: create, list, search, retrieve, update and delete products, including workspace-scoped product variants.
 - Inventory and sales summary: product count, total units, stock value, low-stock count, order counts and fulfilled-order revenue.
 - Order management: workspace-scoped manual orders, immutable item/price snapshots, stock reservation, fulfilment and cancellation with stock restoration.
+- Stripe Checkout integration: hosted payment-session creation, signed webhook verification, amount/currency validation and payment-state tracking. Live checkout requires merchant credentials.
 - Review intelligence API: manual review ingestion, CSV import with row validation and duplicate detection, workspace-safe review filtering, rating and sentiment summaries, and recurring positive/negative terms.
 - Shopping assistant: workspace-scoped product recommendations plus catalogue-grounded support answers with strict limits on unsupported order and policy claims.
 - AI Content Studio: configurable OpenAI/Gemini product copy generation for descriptions, SEO titles, meta descriptions and feature bullets; generated copy is returned for review and is not auto-published.
@@ -215,3 +216,11 @@ The authenticated workspace support endpoint `POST /api/v1/support/ask` can answ
 - `POST /api/v1/auth/email-verification/request` and `POST /api/v1/auth/email-verification/confirm` issue and consume 24-hour single-use verification tokens. Email verification is recorded but is not yet enforced as a login gate.
 - Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` and `FRONTEND_URL` to send real email. Without SMTP, development mode exposes one-time tokens for local integration testing; production never returns raw tokens in API responses.
 - Production cookies are Secure. Keep frontend and API on the same site (for example, app.example.com and api.example.com) when using the default SameSite=Lax policy. CORS must list the exact frontend origin.
+
+
+## Stripe payments
+
+- `POST /api/v1/orders/{order_id}/checkout` creates a hosted Stripe Checkout session for an existing pending order. The order is workspace-scoped and owner/admin protected.
+- `POST /api/v1/payments/stripe/webhook` verifies Stripe's timestamped HMAC signature, matches the checkout session and workspace metadata, checks amount and currency, and records paid/expired states. A paid order cannot be cancelled without a verified refund flow.
+- Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STORE_CURRENCY`, `PAYMENT_SUCCESS_URL` and `PAYMENT_CANCEL_URL`. Configure the Stripe webhook endpoint to the API URL above and subscribe to `checkout.session.completed` and `checkout.session.expired`.
+- Stripe keys are never returned to the browser. The frontend redirects to Stripe-hosted checkout. No live transaction can be exercised until valid merchant credentials and webhook configuration are supplied.
