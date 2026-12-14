@@ -21,11 +21,10 @@ type Review = { id: number; product_id: number | null; reviewer_name: string; ra
 type ReviewInsights = { total_reviews: number; average_rating: number; sentiment: { positive: number; neutral: number; negative: number }; top_positive_themes: { term: string; mentions: number }[]; top_negative_themes: { term: string; mentions: number }[]; sentiment_method: string };
 type Recommendation = { product: Product; relevance_score: number; reasons: string[] };
 const modules = [
-  { icon: Boxes, title: "Product intelligence", description: "Manage your catalogue and monitor inventory in one place." },
-  { icon: Sparkles, title: "AI content studio", description: "Generate product titles, descriptions and search-friendly copy." },
-  { icon: ChartNoAxesCombined, title: "Review insights", description: "Turn customer feedback into useful themes and sentiment signals." },
-  { icon: Bot, title: "Shopping assistant", description: "Help shoppers discover products through natural conversation." },
-  { icon: MessageSquareText, title: "Customer support", description: "Answer product questions using your store catalogue." },
+  { icon: ChartNoAxesCombined, title: "Advanced analytics", description: "Sales, revenue, conversion and customer cohort reporting once order data is connected." },
+  { icon: Boxes, title: "Shopify integration", description: "OAuth, catalogue sync, inventory sync and webhook processing." },
+  { icon: MessageSquareText, title: "Order-aware support", description: "Connect orders, shipping, refunds and store policy knowledge with verified permissions." },
+  { icon: Bot, title: "Team workspaces", description: "Invitations, role management and workspace switching." },
 ];
 
 export default function Home() {
@@ -358,7 +357,7 @@ export default function Home() {
       {supportAnswer && <article className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><p className="whitespace-pre-wrap text-sm leading-6">{supportAnswer.answer}</p><p className="mt-3 text-[10px] text-[var(--muted)]">Source SKUs: {supportAnswer.sources.join(", ") || "No catalogue match"} · {supportAnswer.provider}</p></article>}
     </section>
 
-    <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12"><div className="mb-7"><p className="text-xs tracking-[.2em] text-[var(--muted)]">COMING MODULES</p><h2 className="mt-2 text-2xl font-semibold">Intelligence beyond inventory.</h2></div><div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">{modules.map(({ icon: Icon, title, description }) => <article key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><Icon size={20} className="text-[var(--accent)]" /><h3 className="mt-4 text-sm font-medium">{title}</h3><p className="mt-2 text-xs leading-6 text-[var(--muted)]">{description}</p></article>)}</div></section>
-    <footer className="mx-auto max-w-7xl border-t border-[var(--border)] py-6 text-xs text-[var(--muted)]">SHOPGENIUS AI · DEVELOPMENT BUILD 0.4.0</footer>
+    <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12"><div className="mb-7"><p className="text-xs tracking-[.2em] text-[var(--muted)]">NEXT EXPANSIONS</p><h2 className="mt-2 text-2xl font-semibold">Integrations and operations.</h2></div><div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">{modules.map(({ icon: Icon, title, description }) => <article key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><Icon size={20} className="text-[var(--accent)]" /><h3 className="mt-4 text-sm font-medium">{title}</h3><p className="mt-2 text-xs leading-6 text-[var(--muted)]">{description}</p></article>)}</div></section>
+    <footer className="mx-auto max-w-7xl border-t border-[var(--border)] py-6 text-xs text-[var(--muted)]">SHOPGENIUS AI · DEVELOPMENT BUILD 0.5.0</footer>
   </main>;
 }
