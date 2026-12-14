@@ -477,11 +477,15 @@ def register(payload: RegisterInput, response: Response, db: Session = Depends(g
     db.commit()
     db.refresh(user)
     db.refresh(membership)
-    issue_refresh_session(user, db, response)
     verification = create_account_action_token(user, "verify_email", db, timedelta(hours=24))
     delivered = send_account_email(user.email, "Verify your ShopGenius AI email",
         f"Verify your email: {FRONTEND_URL}/verify-email?token={verification}")
+    require_verification = os.getenv("REQUIRE_EMAIL_VERIFICATION", "true" if os.getenv("APP_ENV", "development").lower() == "production" else "false").lower() == "true"
+    if not require_verification:
+        issue_refresh_session(user, db, response)
     result = auth_response(user, membership)
+    if require_verification:
+        result.access_token = ""
     if not delivered and os.getenv("APP_ENV", "development").lower() != "production":
         result.development_verification_token = verification
     return result
@@ -569,6 +573,19 @@ def confirm_password_reset(payload: PasswordResetConfirm, db: Session = Depends(
     revoke_user_refresh_sessions(user.id, db)
     db.commit()
     return {"message": "Password updated. Please sign in again."}
+
+
+@app.post("/api/v1/auth/email-verification/resend", tags=["Authentication"])
+def resend_email_verification(payload: PasswordResetRequest, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.email == str(payload.email).lower()))
+    result = {"message": "If the account exists and is not verified, verification instructions will be sent."}
+    if user and user.is_active and not user.email_verified:
+        raw = create_account_action_token(user, "verify_email", db, timedelta(hours=24))
+        delivered = send_account_email(user.email, "Verify your ShopGenius AI email",
+            f"Verify your email: {FRONTEND_URL}/verify-email?token={raw}")
+        if not delivered and os.getenv("APP_ENV", "development").lower() != "production":
+            result["development_token"] = raw
+    return result
 
 
 @app.post("/api/v1/auth/email-verification/request", tags=["Authentication"])
