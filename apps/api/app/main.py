@@ -1323,6 +1323,14 @@ def verify_stripe_signature(payload: bytes, signature_header: str, secret: str) 
     return any(hmac.compare_digest(expected, candidate) for candidate in signatures)
 
 
+def currency_minor_units(amount: Decimal, currency: str) -> int:
+    zero_decimal = {"BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF"}
+    three_decimal = {"BHD", "JOD", "KWD", "OMR", "TND"}
+    exponent = 0 if currency.upper() in zero_decimal else 3 if currency.upper() in three_decimal else 2
+    factor = Decimal(10) ** exponent
+    return int((amount * factor).quantize(Decimal("1")))
+
+
 @app.post("/api/v1/orders/{order_id}/checkout", tags=["Payments"])
 def create_stripe_checkout(order_id: int, membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
     secret = os.getenv("STRIPE_SECRET_KEY")
@@ -1347,7 +1355,7 @@ def create_stripe_checkout(order_id: int, membership: Membership = Depends(requi
         ("metadata[workspace_id]", str(order.workspace_id)),
         ("line_items[0][price_data][currency]", currency),
         ("line_items[0][price_data][product_data][name]", f"ShopGenius order {order.order_number}"),
-        ("line_items[0][price_data][unit_amount]", str(int((order.subtotal * 100).quantize(Decimal("1"))))),
+        ("line_items[0][price_data][unit_amount]", str(currency_minor_units(order.subtotal, currency))),
         ("line_items[0][quantity]", "1"),
     ]
     if order.customer_email:
@@ -1391,7 +1399,7 @@ async def stripe_payment_webhook(request: Request, stripe_signature: str | None 
         order = db.scalar(select(Order).where(Order.id == order_id, Order.workspace_id == workspace_id))
         if order and order.stripe_session_id == session_data.get("id"):
             if event_type == "checkout.session.completed" and session_data.get("payment_status") == "paid":
-                expected_amount = int((order.subtotal * 100).quantize(Decimal("1")))
+                expected_amount = currency_minor_units(order.subtotal, os.getenv("STORE_CURRENCY", "usd"))
                 if session_data.get("amount_total") != expected_amount or session_data.get("currency", "").lower() != os.getenv("STORE_CURRENCY", "usd").lower():
                     raise HTTPException(status_code=400, detail="Stripe amount or currency does not match this order.")
                 order.payment_status = "paid"
