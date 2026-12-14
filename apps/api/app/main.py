@@ -849,7 +849,7 @@ async def generate_ai_text(prompt: str) -> tuple[str, str]:
             model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
             response = await client.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                params={"key": api_key},
+                headers={"x-goog-api-key": api_key},
                 json={"contents": [{"parts": [{"text": prompt}]}],
                       "generationConfig": {"temperature": 0.5, "responseMimeType": "application/json"}},
             )
@@ -944,9 +944,9 @@ async def ask_store_support(
             provider="catalogue_fallback",
         )
     facts = [
-        {"name": p.name, "sku": p.sku, "category": p.category, "description": p.description,
+        {"name": p.name, "sku": p.sku, "category": p.category, "description": (p.description or "")[:1000],
          "price": str(p.price), "stock": p.stock}
-        for p in products
+        for p in products[:15]
     ]
     provider = os.getenv("AI_PROVIDER", "none").lower()
     if provider in {"openai", "gemini"}:
@@ -958,7 +958,7 @@ async def ask_store_support(
             f"Question: {payload.question}\nCatalogue facts: {facts}"
         )
         raw, used_provider = await generate_ai_text_for_support(prompt)
-        return SupportAnswer(answer=raw[:4000], sources=[p.sku for p in products], provider=used_provider)
+        return SupportAnswer(answer=raw[:4000], sources=[p.sku for p in products[:15]], provider=used_provider)
     query_terms = [t for t in re.findall(r"[a-z0-9]+", payload.question.lower()) if len(t) > 2]
     ranked = []
     for p in products:
@@ -1012,7 +1012,7 @@ async def generate_ai_text_for_support(prompt: str) -> tuple[str, str]:
             model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
             response = await client.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                params={"key": key},
+                headers={"x-goog-api-key": key},
                 json={"contents": [{"parts": [{"text": prompt}]}]},
             )
             if response.status_code >= 400:
