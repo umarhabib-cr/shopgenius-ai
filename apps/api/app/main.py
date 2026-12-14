@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import datetime
 from decimal import Decimal
 import os
 
@@ -69,7 +70,7 @@ class ProductRead(BaseModel):
     category: str
     price: Decimal
     stock: int
-    created_at: str
+    created_at: datetime
 
 
 def get_db():
@@ -134,7 +135,7 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
     product = db.get(Product, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Product not found.")
-    changes = payload.model_dump(exclude_unset=True)
+    changes = payload.model_dump(exclude_unset=True, exclude_none=True)
     if "sku" in changes:
         duplicate = db.scalar(
             select(Product).where(Product.sku == changes["sku"], Product.id != product_id)
