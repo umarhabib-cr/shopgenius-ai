@@ -482,7 +482,7 @@ def register(payload: RegisterInput, response: Response, db: Session = Depends(g
     db.refresh(membership)
     verification = create_account_action_token(user, "verify_email", db, timedelta(hours=24))
     delivered = send_account_email(user.email, "Verify your ShopGenius AI email",
-        f"Verify your email: {FRONTEND_URL}/verify-email?token={verification}")
+        f"Verify your email: {FRONTEND_URL}/?token={verification}")
     require_verification = os.getenv("REQUIRE_EMAIL_VERIFICATION", "true" if os.getenv("APP_ENV", "development").lower() == "production" else "false").lower() == "true"
     if not require_verification:
         issue_refresh_session(user, db, response)
@@ -555,7 +555,7 @@ def request_password_reset(payload: PasswordResetRequest, db: Session = Depends(
     if user and user.is_active:
         raw = create_account_action_token(user, "password_reset", db, timedelta(minutes=45))
         delivered = send_account_email(user.email, "Reset your ShopGenius AI password",
-            f"Reset your password: {FRONTEND_URL}/reset-password?token={raw}")
+            f"Reset your password: {FRONTEND_URL}/?reset_token={raw}")
         if not delivered and os.getenv("APP_ENV", "development").lower() != "production":
             result["development_token"] = raw
     return result
