@@ -33,6 +33,10 @@ services:
       STORE_CURRENCY: ${STORE_CURRENCY:-usd}
       PAYMENT_SUCCESS_URL: ${PAYMENT_SUCCESS_URL:-}
       PAYMENT_CANCEL_URL: ${PAYMENT_CANCEL_URL:-}
+      APP_URL: ${APP_URL:-http://localhost:8000}
+      SHOPIFY_API_KEY: ${SHOPIFY_API_KEY:-}
+      SHOPIFY_API_SECRET: ${SHOPIFY_API_SECRET:-}
+      SHOPIFY_SCOPES: ${SHOPIFY_SCOPES:-read_products,read_inventory,write_webhooks}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       AI_PROVIDER: ${AI_PROVIDER:-none}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
