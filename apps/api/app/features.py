@@ -799,9 +799,13 @@ async def ai_ranked_recommendations(payload: AIRecommendationInput,
             if cleaned.lower().startswith("json"):
                 cleaned = cleaned[4:].strip()
             parsed = json.loads(cleaned)
+            if not isinstance(parsed, dict):
+                raise ValueError("AI ranking response must be a JSON object.")
             by_id = {item["product"].id: item for item in base[:30]}
             ranked, seen = [], set()
             reason_map = parsed.get("reasons") or {}
+            if not isinstance(reason_map, dict):
+                reason_map = {}
             for raw_id in parsed.get("ranked_ids", []):
                 try:
                     product_id = int(raw_id)
@@ -817,7 +821,7 @@ async def ai_ranked_recommendations(payload: AIRecommendationInput,
             if ranked:
                 base = ranked + [item for item in base[:30] if item["product"].id not in seen]
                 method = "workspace_scoped_ai_reranking"
-        except (ValueError, TypeError, KeyError, HTTPException):
+        except (ValueError, TypeError, KeyError, AttributeError, HTTPException):
             pass
     return {"recommendations": [{"product": item["product"], "relevance_score": item["relevance_score"],
                                   "reasons": item["reasons"]} for item in base[:payload.limit]],
