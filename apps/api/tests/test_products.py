@@ -875,3 +875,45 @@ def test_stripe_currency_minor_unit_conversion():
     assert main.currency_minor_units(Decimal("12.34"), "USD") == 1234
     with pytest.raises(main.HTTPException):
         main.currency_minor_units(Decimal("1.234"), "KWD")
+
+
+def test_product_comparison_is_workspace_scoped_and_requires_distinct_items(client):
+    owner = register(client, "compare-owner@example.com", "Compare Owner Workspace")
+    other = register(client, "compare-other@example.com", "Compare Other Workspace")
+    headers = auth(owner["access_token"])
+    other_headers = auth(other["access_token"])
+    first = client.post("/api/v1/products", headers=headers, json={
+        "name": "Compare One", "sku": "CMP-001", "price": "10.00", "stock": 3
+    }).json()
+    second = client.post("/api/v1/products", headers=headers, json={
+        "name": "Compare Two", "sku": "CMP-002", "price": "20.00", "stock": 5
+    }).json()
+    result = client.post("/api/v1/assistant/compare", headers=headers,
+        json={"product_ids": [first["id"], second["id"]]})
+    assert result.status_code == 200
+    assert [item["id"] for item in result.json()["products"]] == [first["id"], second["id"]]
+    duplicate = client.post("/api/v1/assistant/compare", headers=headers,
+        json={"product_ids": [first["id"], first["id"]]})
+    assert duplicate.status_code == 422
+    foreign = client.post("/api/v1/assistant/compare", headers=other_headers,
+        json={"product_ids": [first["id"], second["id"]]})
+    assert foreign.status_code == 404
+
+
+def test_support_accepts_recent_conversation_context(client, monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "none")
+    account = register(client, "support-context@example.com", "Support Context Workspace")
+    headers = auth(account["access_token"])
+    product = client.post("/api/v1/products", headers=headers, json={
+        "name": "Context Headphones", "sku": "CTX-001", "price": "39.00", "stock": 2
+    }).json()
+    response = client.post("/api/v1/support/ask", headers=headers, json={
+        "question": "What is its price?",
+        "product_id": product["id"],
+        "history": [
+            {"role": "user", "content": "Tell me about Context Headphones"},
+            {"role": "assistant", "content": "They are available in the store catalogue."},
+        ],
+    })
+    assert response.status_code == 200
+    assert response.json()["provider"] == "catalogue_fallback"
