@@ -1372,7 +1372,9 @@ def dashboard_summary(membership: Membership = Depends(get_current_membership), 
     total_orders = db.scalar(select(func.count(Order.id)).where(order_scope)) or 0
     pending_orders = db.scalar(select(func.count(Order.id)).where(order_scope, Order.status == "pending")) or 0
     cancelled_orders = db.scalar(select(func.count(Order.id)).where(order_scope, Order.status == "cancelled")) or 0
-    fulfilled_revenue = Decimal(str(db.scalar(select(func.coalesce(func.sum(Order.subtotal), 0)).where(order_scope, Order.status == "fulfilled")) or 0)).quantize(Decimal("0.01"))
+    paid_orders = db.scalar(select(func.count(Order.id)).where(order_scope, Order.payment_status == "paid")) or 0
+    paid_revenue = Decimal(str(db.scalar(select(func.coalesce(func.sum(Order.subtotal), 0)).where(order_scope, Order.payment_status == "paid")) or 0)).quantize(Decimal("0.01"))
+    fulfilled_revenue = Decimal(str(db.scalar(select(func.coalesce(func.sum(Order.subtotal), 0)).where(order_scope, Order.status == "fulfilled", Order.payment_status == "paid")) or 0)).quantize(Decimal("0.01"))
     return {
         "total_products": total_products,
         "total_units": total_units,
@@ -1382,6 +1384,8 @@ def dashboard_summary(membership: Membership = Depends(get_current_membership), 
         "pending_orders": pending_orders,
         "cancelled_orders": cancelled_orders,
         "fulfilled_revenue": str(fulfilled_revenue),
+        "paid_orders": paid_orders,
+        "paid_revenue": str(paid_revenue),
     }
 
 
