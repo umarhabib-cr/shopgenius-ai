@@ -429,3 +429,10 @@ def test_workspace_header_selects_only_a_membership_the_user_owns(client):
         **auth(token), "X-Workspace-ID": str(outsider["workspace"]["id"])
     })
     assert forbidden.status_code == 403
+
+
+
+def test_readiness_endpoint_checks_database_connection(client):
+    response = client.get("/health/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready", "database": "connected"}
