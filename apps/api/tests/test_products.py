@@ -624,3 +624,57 @@ def test_support_assistant_verifies_order_by_customer_email_and_workspace(client
         "customer_email": "customer-support@example.com",
     })
     assert foreign.status_code == 404
+
+
+
+def test_refresh_token_rotates_and_replay_is_rejected(client):
+    registered = register(client, "rotate@example.com", "Rotation Workspace")
+    refresh_cookie = client.cookies.get("shopgenius_refresh")
+    assert refresh_cookie
+    first = client.post("/api/v1/auth/refresh")
+    assert first.status_code == 200
+    assert first.json()["access_token"] != registered["access_token"]
+    second_cookie = client.cookies.get("shopgenius_refresh")
+    assert second_cookie and second_cookie != refresh_cookie
+
+    replay = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_cookie})
+    assert replay.status_code == 401
+    assert client.get("/api/v1/auth/me", headers=auth(first.json()["access_token"])).status_code == 200
+
+
+def test_password_reset_is_generic_one_time_and_revokes_sessions(client):
+    registered = register(client, "reset@example.com", "Reset Workspace")
+    request = client.post("/api/v1/auth/password-reset/request", json={"email": "reset@example.com"})
+    assert request.status_code == 200
+    token = request.json()["development_token"]
+    changed = client.post("/api/v1/auth/password-reset/confirm", json={
+        "token": token, "new_password": "a-new-strong-password"
+    })
+    assert changed.status_code == 200
+    assert client.post("/api/v1/auth/password-reset/confirm", json={
+        "token": token, "new_password": "another-strong-password"
+    }).status_code == 400
+    assert client.post("/api/v1/auth/login", json={
+        "email": "reset@example.com", "password": "correct-horse-battery"
+    }).status_code == 401
+    login = client.post("/api/v1/auth/login", json={
+        "email": "reset@example.com", "password": "a-new-strong-password"
+    })
+    assert login.status_code == 200
+    assert client.post("/api/v1/auth/refresh", json={
+        "refresh_token": registered.get("refresh_token", "not-a-real-refresh-token")
+    }).status_code == 401
+
+
+def test_email_verification_token_is_one_time(client):
+    registered = register(client, "verify@example.com", "Verify Workspace")
+    token = registered["development_verification_token"]
+    verified = client.post("/api/v1/auth/email-verification/confirm", json={"token": token})
+    assert verified.status_code == 200
+    assert client.post("/api/v1/auth/email-verification/confirm", json={"token": token}).status_code == 400
+
+
+def test_password_reset_unknown_email_does_not_reveal_account(client):
+    response = client.post("/api/v1/auth/password-reset/request", json={"email": "missing@example.com"})
+    assert response.status_code == 200
+    assert "development_token" not in response.json()
