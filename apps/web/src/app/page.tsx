@@ -1,22 +1,128 @@
-import { ArrowUpRight, Bot, Boxes, ChartNoAxesCombined, MessageSquareText, Sparkles } from "lucide-react";
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowUpRight, Bot, Boxes, ChartNoAxesCombined, LoaderCircle, MessageSquareText, PackagePlus, Search, Sparkles, Trash2 } from "lucide-react";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+type Product = {
+  id: number;
+  name: string;
+  sku: string;
+  description: string;
+  category: string;
+  price: string;
+  stock: number;
+  created_at: string;
+};
+type Summary = { total_products: number; total_units: number; inventory_value: string; low_stock_products: number };
 const modules = [
-  { icon: Boxes, title: "Product intelligence", description: "Organize your catalogue and understand product performance." },
-  { icon: Sparkles, title: "AI content studio", description: "Create clearer product copy, titles and search-friendly descriptions." },
+  { icon: Boxes, title: "Product intelligence", description: "Manage your catalogue and monitor inventory in one place." },
+  { icon: Sparkles, title: "AI content studio", description: "Generate product titles, descriptions and search-friendly copy." },
   { icon: ChartNoAxesCombined, title: "Review insights", description: "Turn customer feedback into useful themes and sentiment signals." },
   { icon: Bot, title: "Shopping assistant", description: "Help shoppers discover products through natural conversation." },
-  { icon: MessageSquareText, title: "Customer support", description: "Answer common product questions using your store catalogue." },
+  { icon: MessageSquareText, title: "Customer support", description: "Answer product questions using your store catalogue." },
 ];
+
 export default function Home() {
-  return <main className="min-h-screen px-6 py-8 md:px-12">
-    <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-[var(--border)] pb-6">
-      <div className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-raised)]"><Sparkles size={19} /></div><div><p className="font-semibold tracking-wide">SHOPGENIUS <span className="text-[var(--muted)]">AI</span></p><p className="text-xs text-[var(--muted)]">COMMERCE INTELLIGENCE</p></div></div>
-      <span className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)]">DEVELOPER PREVIEW · 0.1.0</span>
+  const [products, setProducts] = useState<Product[]>([]);
+  const [summary, setSummary] = useState<Summary>({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0 });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ name: "", sku: "", category: "General", price: "", stock: "0", description: "" });
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [productResponse, summaryResponse] = await Promise.all([
+        fetch(`${API_URL}/api/v1/products?search=${encodeURIComponent(search)}`, { cache: "no-store" }),
+        fetch(`${API_URL}/api/v1/dashboard/summary`, { cache: "no-store" }),
+      ]);
+      if (!productResponse.ok || !summaryResponse.ok) throw new Error("Could not load store data. Check that the API is running.");
+      setProducts(await productResponse.json());
+      setSummary(await summaryResponse.json());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setLoading(false);
+    }
+  }, [search]);
+
+  useEffect(() => { void loadData(); }, [loadData]);
+
+  async function createProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/products`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, price: Number(form.price), stock: Number(form.stock) }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.detail || "Unable to create product.");
+      }
+      setForm({ name: "", sku: "", category: "General", price: "", stock: "0", description: "" });
+      setShowForm(false);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create product.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeProduct(id: number) {
+    if (!window.confirm("Delete this product from your catalogue?")) return;
+    try {
+      const response = await fetch(`${API_URL}/api/v1/products/${id}`, { method: "DELETE" });
+      if (!response.ok) throw new Error("Unable to delete product.");
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to delete product.");
+    }
+  }
+
+  const currency = useMemo(() => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }), []);
+  return <main className="min-h-screen px-5 py-7 md:px-10">
+    <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-[var(--border)] pb-5">
+      <a href="#" className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-raised)]"><Sparkles size={19} /></div><div><p className="font-semibold tracking-wide">SHOPGENIUS <span className="text-[var(--muted)]">AI</span></p><p className="text-xs text-[var(--muted)]">COMMERCE INTELLIGENCE</p></div></a>
+      <div className="flex items-center gap-3"><span className="hidden text-xs text-[var(--muted)] sm:inline">STORE WORKSPACE</span><span className="size-2 rounded-full bg-emerald-400" /></div>
     </header>
-    <section className="mx-auto grid max-w-7xl gap-12 py-20 lg:grid-cols-[1.1fr_.9fr] lg:items-center">
-      <div><p className="mb-5 text-xs font-semibold tracking-[.24em] text-[var(--muted)]">A SMARTER WAY TO RUN YOUR STORE</p><h1 className="max-w-3xl text-5xl font-semibold leading-[1.08] tracking-tight md:text-7xl">Make every product decision <span className="text-[var(--muted)]">smarter.</span></h1><p className="mt-7 max-w-xl text-lg leading-8 text-[var(--muted)]">One workspace for product intelligence, customer understanding and AI-assisted shopping experiences.</p><div className="mt-9 flex flex-wrap gap-3"><a href="#platform" className="inline-flex items-center gap-2 rounded-lg bg-[var(--foreground)] px-5 py-3 text-sm font-semibold text-black">Explore platform <ArrowUpRight size={16} /></a><a href="http://localhost:8000/docs" className="rounded-lg border border-[var(--border)] px-5 py-3 text-sm text-[var(--accent)]">API documentation</a></div></div>
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl shadow-black/30"><div className="flex items-center justify-between border-b border-[var(--border)] pb-5"><div><p className="text-sm font-medium">Workspace overview</p><p className="mt-1 text-xs text-[var(--muted)]">Your commerce command centre</p></div><span className="size-2 rounded-full bg-emerald-400" /></div><div className="grid grid-cols-2 gap-3 py-5">{[["PRODUCTS","Catalogue hub"],["INSIGHTS","Review intelligence"],["CONTENT","AI studio"],["ASSISTANT","Conversational AI"]].map(([label, value]) => <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-4"><p className="text-[10px] tracking-[.18em] text-[var(--muted)]">{label}</p><p className="mt-2 text-sm font-medium">{value}</p></div>)}</div><div className="rounded-xl border border-dashed border-[var(--border)] p-4"><p className="text-xs text-[var(--muted)]">PLATFORM STATUS</p><p className="mt-2 text-sm">Foundation initialized. Feature modules are being built.</p></div></div>
+
+    <section className="mx-auto max-w-7xl py-10">
+      <div className="flex flex-wrap items-end justify-between gap-5"><div><p className="text-xs font-semibold tracking-[.22em] text-[var(--muted)]">OVERVIEW</p><h1 className="mt-3 text-3xl font-semibold tracking-tight md:text-4xl">Your store, at a glance.</h1><p className="mt-2 text-sm text-[var(--muted)]">Manage your catalogue and keep an eye on inventory.</p></div><a href="http://localhost:8000/docs" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm text-[var(--accent)]">API docs <ArrowUpRight size={15} /></a></div>
+
+      <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[["PRODUCTS", summary.total_products.toLocaleString()], ["UNITS IN STOCK", summary.total_units.toLocaleString()], ["INVENTORY VALUE", currency.format(Number(summary.inventory_value))], ["LOW STOCK ITEMS", summary.low_stock_products.toLocaleString()]].map(([label, value]) => <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><p className="text-[10px] tracking-[.18em] text-[var(--muted)]">{label}</p><p className="mt-3 text-2xl font-semibold tabular-nums">{value}</p></div>)}
+      </div>
+
+      <div className="mt-10 rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] p-5"><div><h2 className="font-semibold">Product catalogue</h2><p className="mt-1 text-xs text-[var(--muted)]">Create and manage your store products.</p></div><button onClick={() => setShowForm(!showForm)} className="inline-flex items-center gap-2 rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black"><PackagePlus size={16} /> Add product</button></div>
+
+        {showForm && <form onSubmit={createProduct} className="grid gap-3 border-b border-[var(--border)] p-5 sm:grid-cols-2 lg:grid-cols-3">
+          <input required minLength={2} maxLength={160} placeholder="Product name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-zinc-500" />
+          <input required minLength={2} maxLength={80} placeholder="SKU (unique)" value={form.sku} onChange={e => setForm({ ...form, sku: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-zinc-500" />
+          <input required placeholder="Category" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-zinc-500" />
+          <input required type="number" min="0.01" step="0.01" placeholder="Price (USD)" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-zinc-500" />
+          <input required type="number" min="0" step="1" placeholder="Stock quantity" value={form.stock} onChange={e => setForm({ ...form, stock: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-zinc-500" />
+          <input placeholder="Short description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-zinc-500" />
+          <div className="flex gap-2 sm:col-span-2 lg:col-span-3"><button disabled={saving} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-60">{saving ? "Saving..." : "Save product"}</button><button type="button" onClick={() => setShowForm(false)} className="rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm">Cancel</button></div>
+        </form>}
+
+        <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-4"><Search size={16} className="text-[var(--muted)]" /><input aria-label="Search products" placeholder="Search by product, SKU or category..." value={search} onChange={e => setSearch(e.target.value)} className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" /></div>
+        {error && <p role="alert" className="m-5 rounded-lg border border-red-900/60 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}
+        {loading ? <div className="flex items-center justify-center gap-2 p-12 text-sm text-[var(--muted)]"><LoaderCircle className="animate-spin" size={17} /> Loading catalogue...</div> : products.length === 0 ? <div className="p-12 text-center"><Boxes className="mx-auto text-[var(--muted)]" size={25} /><p className="mt-3 text-sm font-medium">No products found</p><p className="mt-1 text-xs text-[var(--muted)]">Add your first product to populate the catalogue.</p></div> : <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="text-[10px] tracking-[.15em] text-[var(--muted)]"><tr><th className="px-5 py-3 font-medium">PRODUCT</th><th className="px-5 py-3 font-medium">SKU</th><th className="px-5 py-3 font-medium">CATEGORY</th><th className="px-5 py-3 font-medium">PRICE</th><th className="px-5 py-3 font-medium">STOCK</th><th className="px-5 py-3 text-right font-medium">ACTION</th></tr></thead><tbody>{products.map(product => <tr key={product.id} className="border-t border-[var(--border)]"><td className="px-5 py-4"><p className="font-medium">{product.name}</p><p className="mt-1 max-w-xs truncate text-xs text-[var(--muted)]">{product.description || "No description"}</p></td><td className="px-5 py-4 font-mono text-xs text-[var(--muted)]">{product.sku}</td><td className="px-5 py-4 text-[var(--muted)]">{product.category}</td><td className="px-5 py-4 tabular-nums">{currency.format(Number(product.price))}</td><td className="px-5 py-4"><span className={product.stock < 5 ? "text-amber-300" : "text-[var(--accent)]"}>{product.stock}</span></td><td className="px-5 py-4 text-right"><button aria-label={`Delete ${product.name}`} onClick={() => void removeProduct(product.id)} className="rounded-md p-2 text-[var(--muted)] hover:bg-red-950/40 hover:text-red-300"><Trash2 size={15} /></button></td></tr>)}</tbody></table></div>}
+      </div>
     </section>
-    <section id="platform" className="mx-auto max-w-7xl border-t border-[var(--border)] py-14"><div className="mb-8"><p className="text-xs tracking-[.2em] text-[var(--muted)]">THE PLATFORM</p><h2 className="mt-3 text-3xl font-semibold">Everything connected.</h2></div><div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{modules.map(({ icon: Icon, title, description }) => <article key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 transition hover:border-zinc-500"><Icon size={21} className="text-[var(--accent)]" /><h3 className="mt-5 font-medium">{title}</h3><p className="mt-2 text-sm leading-6 text-[var(--muted)]">{description}</p></article>)}</div></section>
-    <footer className="mx-auto max-w-7xl border-t border-[var(--border)] py-6 text-xs text-[var(--muted)]">SHOPGENIUS AI · OPEN SOURCE DEVELOPMENT BUILD</footer>
+
+    <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12"><div className="mb-7"><p className="text-xs tracking-[.2em] text-[var(--muted)]">COMING MODULES</p><h2 className="mt-2 text-2xl font-semibold">Intelligence beyond inventory.</h2></div><div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">{modules.map(({ icon: Icon, title, description }) => <article key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><Icon size={20} className="text-[var(--accent)]" /><h3 className="mt-4 text-sm font-medium">{title}</h3><p className="mt-2 text-xs leading-6 text-[var(--muted)]">{description}</p></article>)}</div></section>
+    <footer className="mx-auto max-w-7xl border-t border-[var(--border)] py-6 text-xs text-[var(--muted)]">SHOPGENIUS AI · DEVELOPMENT BUILD 0.2.0</footer>
   </main>;
 }
