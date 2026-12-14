@@ -88,16 +88,14 @@ pytest -q
 - `apps/api/tests` — API tests
 - `docs` — architecture and development notes
 
-## Roadmap
+## Remaining work before production
 
-1. Complete provider credential setup and end-to-end staging acceptance for SMTP, Shopify and Stripe.
-2. Stronger multilingual review sentiment and semantic review summaries.
-3. AI content publishing workflow and saved content history.
-4. Public shopper storefront/cart, persistent shopper conversations and LLM-ranked product recommendations.
-5. Shipping carrier integration, store policy knowledge base, refunds and inventory write-back.
-6. Advanced analytics, monitoring, automated backups and production hardening.
-7. Production operations, observability, rate limiting and full staging acceptance.
-
+- Configure real SMTP, Shopify, Stripe and optional Shippo credentials in the deployment secret manager. Shopify inventory write-back requires the `write_inventory` scope and a fresh OAuth approval after adding it.
+- Configure public HTTPS URLs, webhook subscriptions, matching payment currencies and email delivery.
+- Public storefront/cart, persistent shopper conversations, policy knowledge, saved AI content drafts, AI review summaries, shipment tracking, Shippo tracking refresh, Stripe refunds, Shopify inventory write-back, advanced order metrics and basic operational middleware are implemented.
+- LLM-ranked product recommendations, Shopify-originated refund sync, shipping-label purchase, tax calculation and carrier fulfilment automation are not implemented.
+- The built-in rate limiter is process-local. Configure distributed API-gateway rate limiting, centralized logs, alerting, external uptime monitoring and encrypted off-host backups.
+- Complete manual end-to-end staging acceptance with real provider sandbox credentials before production traffic. Automated CI is not a substitute for staging acceptance.
 
 
 ## Catalogue tools
@@ -186,7 +184,7 @@ The initial baseline creates missing tables from the current ORM metadata. It do
 
 ## Current scope and production readiness
 
-This repository is a self-hostable development release, not yet a fully production-hardened SaaS. Public storefront and cart, persistent shopper conversations, policy knowledge, saved AI content drafts, AI review summaries, shipment tracking records, Shippo tracking refresh, Stripe refunds, Shopify inventory write-back, advanced order metrics and basic operational middleware are now implemented. Provider features remain inactive until real credentials and webhook settings are configured. The rate limiter is process-local, not distributed. Carrier label purchasing, tax calculation, off-host encrypted backup delivery, centralized observability and staging acceptance remain deployment work. Automated CI is a guardrail, not a substitute for manual acceptance testing.
+The core self-hostable application now includes a public storefront and cart, persistent shopper support conversations, a store-policy knowledge base, saved AI content drafts, provider-backed review summaries, shipment records and tracking refresh, Stripe partial/full refunds, Shopify inventory write-back, advanced order metrics, scheduled local backups and basic request instrumentation. Real provider functionality remains inactive until credentials and public webhook URLs are configured. The in-process rate limiter is not distributed, backups are local and unencrypted by default, and carrier label purchasing, tax calculation, Shopify refund sync, LLM-ranked recommendations, centralized monitoring and staging acceptance remain outstanding. This is not yet a fully production-hardened SaaS.
 
 
 ## Workspace team invitations
