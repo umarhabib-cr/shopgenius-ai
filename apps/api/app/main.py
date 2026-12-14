@@ -52,6 +52,8 @@ async def lifespan(_: FastAPI):
             raise RuntimeError("A strong JWT_SECRET_KEY of at least 32 characters is required in production.")
         if os.getenv("CORS_ORIGINS", "http://localhost:3000").strip() in {"", "*", "http://localhost:3000"}:
             raise RuntimeError("Set CORS_ORIGINS to the exact trusted frontend origin(s) in production.")
+        if os.getenv("REQUIRE_EMAIL_VERIFICATION", "true").lower() == "true" and (not os.getenv("SMTP_HOST") or not os.getenv("SMTP_FROM")):
+            raise RuntimeError("SMTP_HOST and SMTP_FROM are required when production email verification is enforced.")
     yield
 
 
@@ -492,6 +494,8 @@ def login(payload: LoginInput, response: Response, db: Session = Depends(get_db)
         raise HTTPException(status_code=401, detail="Incorrect email or password.", headers={"WWW-Authenticate": "Bearer"})
     if not user.is_active:
         raise HTTPException(status_code=403, detail="This account is disabled.")
+    if os.getenv("REQUIRE_EMAIL_VERIFICATION", "true" if os.getenv("APP_ENV", "development").lower() == "production" else "false").lower() == "true" and not user.email_verified:
+        raise HTTPException(status_code=403, detail="Verify your email address before signing in.")
     membership = db.scalar(select(Membership).where(Membership.user_id == user.id).order_by(Membership.id))
     if not membership:
         raise HTTPException(status_code=403, detail="No workspace membership is assigned.")
