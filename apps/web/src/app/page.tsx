@@ -17,6 +17,8 @@ type Product = {
   image_url: string | null;
 };
 type Summary = { total_products: number; total_units: number; inventory_value: string; low_stock_products: number };
+type Review = { id: number; product_id: number | null; reviewer_name: string; rating: number; title: string; body: string; sentiment: "positive" | "neutral" | "negative"; source: string; created_at: string };
+type ReviewInsights = { total_reviews: number; average_rating: number; sentiment: { positive: number; neutral: number; negative: number }; top_positive_themes: { term: string; mentions: number }[]; top_negative_themes: { term: string; mentions: number }[]; sentiment_method: string };
 const modules = [
   { icon: Boxes, title: "Product intelligence", description: "Manage your catalogue and monitor inventory in one place." },
   { icon: Sparkles, title: "AI content studio", description: "Generate product titles, descriptions and search-friendly copy." },
@@ -45,6 +47,11 @@ export default function Home() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState({ name: "", sku: "", category: "General", price: "", stock: "0", description: "" });
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewInsights, setReviewInsights] = useState<ReviewInsights | null>(null);
+  const [reviewCsv, setReviewCsv] = useState<File | null>(null);
+  const [reviewForm, setReviewForm] = useState({ product_id: "", reviewer_name: "", rating: "5", title: "", body: "" });
+  const [reviewError, setReviewError] = useState("");
 
   useEffect(() => { const saved = window.localStorage.getItem("shopgenius_access_token"); if (saved) setToken(saved); setAuthReady(true); }, []);
 
@@ -71,6 +78,54 @@ export default function Home() {
   }, [search, category, page, token]);
 
   useEffect(() => { if (authReady && token) void loadData(); }, [authReady, token, loadData]);
+  const loadReviewData = useCallback(async () => {
+    if (!token) return;
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const [reviewsResponse, insightsResponse] = await Promise.all([
+        fetch(`${API_URL}/api/v1/reviews?page=1&page_size=8`, { cache: "no-store", headers }),
+        fetch(`${API_URL}/api/v1/reviews/insights`, { cache: "no-store", headers }),
+      ]);
+      if (!reviewsResponse.ok || !insightsResponse.ok) throw new Error("Could not load review insights.");
+      setReviews(await reviewsResponse.json());
+      setReviewInsights(await insightsResponse.json());
+      setReviewError("");
+    } catch (err) { setReviewError(err instanceof Error ? err.message : "Could not load review insights."); }
+  }, [token]);
+
+  useEffect(() => { if (authReady && token) void loadReviewData(); }, [authReady, token, loadReviewData]);
+
+  async function submitReview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setReviewError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/reviews`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ ...reviewForm, product_id: reviewForm.product_id ? Number(reviewForm.product_id) : null, rating: Number(reviewForm.rating) }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || "Could not save review.");
+      setReviewForm({ product_id: "", reviewer_name: "", rating: "5", title: "", body: "" });
+      await loadReviewData();
+    } catch (err) { setReviewError(err instanceof Error ? err.message : "Could not save review."); }
+    finally { setSaving(false); }
+  }
+
+  async function importReviewCsv() {
+    if (!reviewCsv) return;
+    setSaving(true); setReviewError("");
+    try {
+      const data = new FormData(); data.append("file", reviewCsv);
+      const response = await fetch(`${API_URL}/api/v1/reviews/import.csv`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: data });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || "Review CSV import failed.");
+      setReviewError(`Import complete: ${body.created} added, ${body.skipped_duplicates} duplicates skipped, ${body.errors.length} invalid rows.`);
+      setReviewCsv(null);
+      await loadReviewData();
+    } catch (err) { setReviewError(err instanceof Error ? err.message : "Review CSV import failed."); }
+    finally { setSaving(false); }
+  }
+
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError("");
@@ -179,6 +234,31 @@ export default function Home() {
         {loading ? <div className="flex items-center justify-center gap-2 p-12 text-sm text-[var(--muted)]"><LoaderCircle className="animate-spin" size={17} /> Loading catalogue...</div> : products.length === 0 ? <div className="p-12 text-center"><Boxes className="mx-auto text-[var(--muted)]" size={25} /><p className="mt-3 text-sm font-medium">No products found</p><p className="mt-1 text-xs text-[var(--muted)]">Add your first product to populate the catalogue.</p></div> : <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="text-[10px] tracking-[.15em] text-[var(--muted)]"><tr><th className="px-5 py-3 font-medium">PRODUCT</th><th className="px-5 py-3 font-medium">SKU</th><th className="px-5 py-3 font-medium">CATEGORY</th><th className="px-5 py-3 font-medium">PRICE</th><th className="px-5 py-3 font-medium">STOCK</th><th className="px-5 py-3 text-right font-medium">ACTION</th></tr></thead><tbody>{products.map(product => <tr key={product.id} className="border-t border-[var(--border)]"><td className="px-5 py-4"><div className="flex items-center gap-3">{product.image_url ? <div className="size-10 shrink-0 rounded-lg border border-[var(--border)] bg-cover bg-center" style={{ backgroundImage: `url(${API_URL}${product.image_url})` }} /> : <div className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface-raised)]"><Boxes size={15} className="text-[var(--muted)]" /></div>}<div><p className="font-medium">{product.name}</p><p className="mt-1 max-w-xs truncate text-xs text-[var(--muted)]">{product.description || "No description"}</p></div></div></td><td className="px-5 py-4 font-mono text-xs text-[var(--muted)]">{product.sku}</td><td className="px-5 py-4 text-[var(--muted)]">{product.category}</td><td className="px-5 py-4 tabular-nums">{currency.format(Number(product.price))}</td><td className="px-5 py-4"><span className={product.stock < 5 ? "text-amber-300" : "text-[var(--accent)]"}>{product.stock}</span></td><td className="px-5 py-4 text-right"><div className="flex justify-end gap-1"><button aria-label={`Edit ${product.name}`} onClick={() => beginEdit(product)} className="rounded-md p-2 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-white"><Pencil size={15} /></button><button aria-label={`Delete ${product.name}`} onClick={() => void removeProduct(product.id)} className="rounded-md p-2 text-[var(--muted)] hover:bg-red-950/40 hover:text-red-300"><Trash2 size={15} /></button></div></td></tr>)}</tbody></table></div>}
         {!loading && totalCount > 0 && <div className="flex items-center justify-between border-t border-[var(--border)] px-5 py-4 text-xs text-[var(--muted)]"><span>{Math.min((page - 1) * 10 + 1, totalCount)}–{Math.min(page * 10, totalCount)} of {totalCount} products</span><div className="flex gap-2"><button disabled={page <= 1} onClick={() => setPage(value => value - 1)} className="rounded-md border border-[var(--border)] px-3 py-2 disabled:opacity-30">Previous</button><button disabled={page * 10 >= totalCount} onClick={() => setPage(value => value + 1)} className="rounded-md border border-[var(--border)] px-3 py-2 disabled:opacity-30">Next</button></div></div>}
       </div>
+    </section>
+
+
+    <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs tracking-[.2em] text-[var(--muted)]">CUSTOMER FEEDBACK</p><h2 className="mt-2 text-2xl font-semibold">Review intelligence</h2><p className="mt-2 text-sm text-[var(--muted)]">Track sentiment, ratings and recurring customer feedback.</p></div><label className="cursor-pointer rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Choose review CSV<input type="file" accept=".csv,text/csv" className="hidden" onChange={e => setReviewCsv(e.target.files?.[0] || null)} /></label><button onClick={() => void importReviewCsv()} disabled={!reviewCsv || saving} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs disabled:opacity-40">Import reviews</button></div>
+      {reviewError && <p role="alert" className="mb-4 rounded-lg border border-amber-900/50 bg-amber-950/20 p-3 text-xs text-amber-200">{reviewError}</p>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-xs text-[var(--muted)]">TOTAL REVIEWS</p><p className="mt-2 text-2xl font-semibold tabular-nums">{reviewInsights?.total_reviews ?? "—"}</p></article>
+        <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-xs text-[var(--muted)]">AVERAGE RATING</p><p className="mt-2 text-2xl font-semibold tabular-nums">{reviewInsights ? reviewInsights.average_rating.toFixed(2) : "—"} <span className="text-sm text-[var(--muted)]">/ 5</span></p></article>
+        <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-xs text-[var(--muted)]">POSITIVE</p><p className="mt-2 text-2xl font-semibold text-emerald-300 tabular-nums">{reviewInsights?.sentiment.positive ?? "—"}</p></article>
+        <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-xs text-[var(--muted)]">NEGATIVE</p><p className="mt-2 text-2xl font-semibold text-rose-300 tabular-nums">{reviewInsights?.sentiment.negative ?? "—"}</p></article>
+      </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+        <form onSubmit={submitReview} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h3 className="text-sm font-semibold">Add customer review</h3><div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <input placeholder="Reviewer name" value={reviewForm.reviewer_name} onChange={e => setReviewForm({ ...reviewForm, reviewer_name: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" />
+          <select aria-label="Rating" value={reviewForm.rating} onChange={e => setReviewForm({ ...reviewForm, rating: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm">{[5,4,3,2,1].map(value => <option key={value} value={value}>{value} / 5 stars</option>)}</select>
+          <select aria-label="Related product" value={reviewForm.product_id} onChange={e => setReviewForm({ ...reviewForm, product_id: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm sm:col-span-2"><option value="">General store review</option>{products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.sku}</option>)}</select>
+          <input placeholder="Review title" value={reviewForm.title} onChange={e => setReviewForm({ ...reviewForm, title: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm sm:col-span-2" />
+          <textarea required minLength={3} maxLength={10000} placeholder="What did the customer say?" value={reviewForm.body} onChange={e => setReviewForm({ ...reviewForm, body: e.target.value })} className="min-h-24 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm sm:col-span-2" />
+          <button disabled={saving} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50 sm:col-span-2">{saving ? "Saving..." : "Add review"}</button>
+        </div></form>
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h3 className="text-sm font-semibold">Recent reviews</h3>{reviews.length === 0 ? <p className="py-10 text-center text-sm text-[var(--muted)]">No reviews yet. Add one or import a CSV.</p> : <div className="mt-3 divide-y divide-[var(--border)]">{reviews.map(review => <article key={review.id} className="py-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{review.title || "Customer review"} <span className="ml-1 text-xs text-[var(--muted)]">· {review.rating}/5</span></p><span className={`rounded-full px-2 py-1 text-[10px] uppercase tracking-wider ${review.sentiment === "positive" ? "bg-emerald-950/60 text-emerald-300" : review.sentiment === "negative" ? "bg-rose-950/60 text-rose-300" : "bg-zinc-800 text-zinc-300"}`}>{review.sentiment}</span></div><p className="mt-1 text-xs leading-5 text-[var(--muted)]">{review.body}</p><p className="mt-1 text-[10px] text-[var(--muted)]">{review.reviewer_name} · {review.source}</p></article>)}</div>}</div>
+      </div>
+      <div className="mt-4 grid gap-4 md:grid-cols-2"><article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h3 className="text-sm font-semibold">Positive mentions</h3><div className="mt-3 flex flex-wrap gap-2">{reviewInsights?.top_positive_themes.map(item => <span key={item.term} className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs">{item.term} <span className="text-[var(--muted)]">×{item.mentions}</span></span>) || <p className="text-xs text-[var(--muted)]">No positive themes yet.</p>}</div></article><article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h3 className="text-sm font-semibold">Issues mentioned</h3><div className="mt-3 flex flex-wrap gap-2">{reviewInsights?.top_negative_themes.map(item => <span key={item.term} className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs">{item.term} <span className="text-[var(--muted)]">×{item.mentions}</span></span>) || <p className="text-xs text-[var(--muted)]">No negative themes yet.</p>}</div></article></div>
+      <p className="mt-3 text-[10px] text-[var(--muted)]">Sentiment is currently a transparent keyword-and-rating baseline, not an AI model. LLM-powered summaries will be added as a separate capability.</p>
     </section>
 
     <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12"><div className="mb-7"><p className="text-xs tracking-[.2em] text-[var(--muted)]">COMING MODULES</p><h2 className="mt-2 text-2xl font-semibold">Intelligence beyond inventory.</h2></div><div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">{modules.map(({ icon: Icon, title, description }) => <article key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><Icon size={20} className="text-[var(--accent)]" /><h3 className="mt-4 text-sm font-medium">{title}</h3><p className="mt-2 text-xs leading-6 text-[var(--muted)]">{description}</p></article>)}</div></section>
