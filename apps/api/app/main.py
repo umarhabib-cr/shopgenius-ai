@@ -17,7 +17,7 @@ from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from .models import Base, Membership, Product, ProductVariant, Review, User, Workspace
@@ -36,6 +36,11 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # Schema changes are applied explicitly by Alembic before the API starts.
+    if os.getenv("APP_ENV", "development").lower() == "production":
+        if len(SECRET_KEY) < 32 or SECRET_KEY == "dev-only-change-this-secret-before-deploying":
+            raise RuntimeError("A strong JWT_SECRET_KEY of at least 32 characters is required in production.")
+        if os.getenv("CORS_ORIGINS", "http://localhost:3000").strip() in {"", "*", "http://localhost:3000"}:
+            raise RuntimeError("Set CORS_ORIGINS to the exact trusted frontend origin(s) in production.")
     yield
 
 
@@ -303,6 +308,16 @@ def require_manager(membership: Membership = Depends(get_current_membership)) ->
 @app.get("/health", tags=["Operations"])
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "shopgenius-api", "version": "0.3.0"}
+
+
+@app.get("/health/ready", tags=["Operations"])
+def readiness() -> dict[str, str]:
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Database is not ready.")
+    return {"status": "ready", "database": "connected"}
 
 
 @app.get("/api/v1", tags=["Operations"])
