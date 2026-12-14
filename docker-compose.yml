@@ -23,6 +23,7 @@ services:
       REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
       REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-30}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      FRONTEND_PUBLIC_URL: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -37,7 +38,8 @@ services:
       APP_URL: ${APP_URL:-http://localhost:8000}
       SHOPIFY_API_KEY: ${SHOPIFY_API_KEY:-}
       SHOPIFY_API_SECRET: ${SHOPIFY_API_SECRET:-}
-      SHOPIFY_SCOPES: ${SHOPIFY_SCOPES:-read_products,read_inventory,read_orders,write_webhooks}
+      SHOPIFY_SCOPES: ${SHOPIFY_SCOPES:-read_products,read_inventory,read_orders,write_inventory,write_webhooks}
+      SHIPPO_API_TOKEN: ${SHIPPO_API_TOKEN:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       AI_PROVIDER: ${AI_PROVIDER:-none}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -56,6 +58,34 @@ services:
       start_period: 20s
     volumes:
       - product_uploads:/app/uploads
+    restart: unless-stopped
+  backup:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB:-shopgenius}
+      PGUSER: ${POSTGRES_USER:-shopgenius}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - product_uploads:/uploads:ro
+      - ./backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      mkdir -p /backups;
+      while true; do
+        stamp=$(date -u +%Y%m%dT%H%M%SZ);
+        if pg_dump -Fc -f /backups/$stamp.dump; then
+          tar -czf /backups/$stamp-uploads.tar.gz -C /uploads .;
+          find /backups -type f -mtime +${BACKUP_RETENTION_DAYS:-14} -delete;
+        fi;
+        sleep $(( ${BACKUP_INTERVAL_HOURS:-24} * 3600 ));
+      done
     restart: unless-stopped
   web:
     build:
