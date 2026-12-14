@@ -14,17 +14,21 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - Order management: workspace-scoped manual orders, immutable item/price snapshots, stock reservation, fulfilment and cancellation with stock restoration.
 - Stripe Checkout integration: hosted payment-session creation, signed webhook verification, amount/currency validation and payment-state tracking. Live checkout requires merchant credentials.
 - Shopify integration: signed OAuth state/HMAC validation, encrypted offline access tokens, catalogue/order sync and signed product, order and inventory-level webhooks.
-- Review intelligence API: manual review ingestion, CSV import with row validation and duplicate detection, workspace-safe review filtering, rating and sentiment summaries, and recurring positive/negative terms.
-- Shopping assistant: workspace-scoped product recommendations and comparisons, plus catalogue-grounded support answers with short session context and strict limits on unsupported order and policy claims.
-- AI Content Studio: configurable OpenAI/Gemini product copy generation for descriptions, SEO titles, meta descriptions and feature bullets; generated copy is returned for review and is not auto-published.
+- Review intelligence: manual and CSV ingestion, duplicate detection, workspace-safe reporting, rating/sentiment summaries, and provider-backed AI review summaries with evidence-grounded fallback.
+- Shopping assistant: workspace-scoped product recommendations and comparisons, catalogue-grounded support, published policy retrieval, and persistent public shopper conversations.
+- AI Content Studio: configurable OpenAI/Gemini copy generation plus saved content drafts, approval/publishing status and workspace-scoped content history.
 - Alembic migration infrastructure, run before API startup in Docker.
 - Connected dashboard: live API-backed catalogue, product creation, editing, search, category filters, pagination, image uploads and CSV import/export.
 - PostgreSQL persistence through SQLAlchemy.
-- Docker Compose foundation for the web app, API and database.
+- Public shopper storefront with product catalogue, persistent cart, stock-aware checkout and optional Stripe Checkout.
+- Store policy knowledge base used by the shopper support assistant.
+- Shipment tracking records, optional Shippo tracking refresh, Stripe partial/full refunds, and Shopify inventory write-back.
+- Advanced order analytics, request IDs, response timing, basic sensitive-route rate limiting and operational counters.
+- Docker Compose for web, API, PostgreSQL and scheduled database/upload backups with retention.
 - FastAPI interactive API documentation.
 - GitHub Actions workflow for backend tests and frontend type/build checks.
 
-## Product API
+## Public storefront\n\nConfigure a published storefront from `/store-settings` after signing in. The public URL is `/store/{slug}`. Shoppers can browse available products, create a persistent cart, update quantities and submit checkout. When Stripe is configured, checkout redirects to Stripe; otherwise the order is created for the store team to follow up on. Cart tokens are random, stored hashed server-side, and must be kept private by the shopper browser.\n\n## Product API
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -178,7 +182,7 @@ The initial baseline creates missing tables from the current ORM metadata. It do
 
 ## Current scope and production readiness
 
-This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication and switching, invitations, variants, review ingestion/insights, deterministic product discovery, configurable AI copy generation, catalogue-grounded support with verified order lookup and session conversation context, product comparisons, manual order management and 30-day paid-sales analytics are implemented. Account refresh rotation, password reset, email verification, Shopify OAuth/product/order sync, Stripe Checkout and payment webhooks are implemented behind provider configuration. They are not live until valid SMTP, Shopify and Stripe credentials are supplied and staging verification is completed. Semantic review intelligence, public shopper storefront and cart, durable support conversation history, shipping carrier integration, refunds, Shopify inventory write-back, advanced analytics, observability and automated backups remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
+This repository is a self-hostable development release, not yet a fully production-hardened SaaS. Public storefront and cart, persistent shopper conversations, policy knowledge, saved AI content drafts, AI review summaries, shipment tracking records, Shippo tracking refresh, Stripe refunds, Shopify inventory write-back, advanced order metrics and basic operational middleware are now implemented. Provider features remain inactive until real credentials and webhook settings are configured. The rate limiter is process-local, not distributed. Carrier label purchasing, tax calculation, off-host encrypted backup delivery, centralized observability and staging acceptance remain deployment work. Automated CI is a guardrail, not a substitute for manual acceptance testing.
 
 
 ## Workspace team invitations
