@@ -11,6 +11,7 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - Product catalogue API: create, list, search, retrieve, update and delete products, including workspace-scoped product variants.
 - Inventory summary: product count, total units, stock value and low-stock count.
 - Review intelligence API: manual review ingestion, CSV import with row validation and duplicate detection, workspace-safe review filtering, rating and sentiment summaries, and recurring positive/negative terms.
+- Shopping assistant recommendation endpoint: workspace-scoped product discovery ranked by query relevance, optional category and budget constraints, stock-aware explanations, and bounded result counts.
 - Connected dashboard: live API-backed catalogue, product creation, editing, search, category filters, pagination, image uploads and CSV import/export.
 - PostgreSQL persistence through SQLAlchemy.
 - Docker Compose foundation for the web app, API and database.
@@ -124,3 +125,12 @@ Never commit real API keys, passwords, tokens, customer data or production expor
 - `GET /api/v1/reviews/insights` — workspace-level review count, average rating, sentiment distribution and frequently mentioned positive/negative terms. Pass `product_id` for a product-specific report.
 
 Sentiment currently uses a transparent, deterministic keyword-and-rating baseline; it is not an LLM classification model. The theme list counts individual terms, not semantic topics. AI-assisted summaries and stronger multilingual sentiment analysis are planned as a later layer.
+
+
+## Shopping assistant (catalogue retrieval baseline)
+
+- `POST /api/v1/assistant/recommendations` — authenticated, tenant-scoped recommendations.
+- Request fields: `query` (required), optional `category`, optional `max_price`, and `limit` (1–20).
+- Results include the matching product, a transparent keyword relevance score, and reasons such as search-term matches, budget fit and stock status.
+
+This first iteration is deterministic catalogue retrieval, not an LLM conversation engine. It never searches or recommends products belonging to another workspace. Natural-language dialogue, conversation history and LLM-based ranking are planned separately.
