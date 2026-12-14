@@ -28,7 +28,11 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - FastAPI interactive API documentation.
 - GitHub Actions workflow for backend tests and frontend type/build checks.
 
-## Public storefront\n\nConfigure a published storefront from `/store-settings` after signing in. The public URL is `/store/{slug}`. Shoppers can browse available products, create a persistent cart, update quantities and submit checkout. When Stripe is configured, checkout redirects to Stripe; otherwise the order is created for the store team to follow up on. Cart tokens are random, stored hashed server-side, and must be kept private by the shopper browser.\n\n## Product API
+## Public storefront
+
+Configure a published storefront from `/store-settings` after signing in. The public URL is `/store/{slug}`. Shoppers can browse available products, create a persistent cart, update quantities and submit checkout. When Stripe is configured, checkout redirects to Stripe; otherwise the order is created for the store team to follow up on. Cart tokens are random, stored hashed server-side, and must be kept private by the shopper browser.
+
+## Product API
 
 | Method | Endpoint | Purpose |
 |---|---|---|
