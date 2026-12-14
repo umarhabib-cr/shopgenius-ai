@@ -9,7 +9,7 @@ import secrets
 import uuid
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse
@@ -278,12 +278,18 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
 
 
 def get_current_membership(
-    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    workspace_id: int | None = Header(default=None, alias="X-Workspace-ID"),
 ) -> Membership:
-    membership = db.scalar(
-        select(Membership).where(Membership.user_id == user.id).order_by(Membership.id)
-    )
+    statement = select(Membership).where(Membership.user_id == user.id)
+    if workspace_id is not None:
+        statement = statement.where(Membership.workspace_id == workspace_id)
+    statement = statement.order_by(Membership.id)
+    membership = db.scalar(statement)
     if not membership:
+        if workspace_id is not None:
+            raise HTTPException(status_code=403, detail="You are not a member of the requested workspace.")
         raise HTTPException(status_code=403, detail="No workspace membership is assigned.")
     return membership
 
