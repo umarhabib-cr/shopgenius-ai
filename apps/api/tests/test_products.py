@@ -1,4 +1,8 @@
 import pytest
+import hashlib
+import hmac
+import json
+import time
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -722,3 +726,41 @@ def test_shopify_webhook_rejects_invalid_hmac(client, monkeypatch):
         headers={"X-Shopify-Hmac-Sha256": "invalid", "X-Shopify-Shop-Domain": "demo.myshopify.com",
                  "X-Shopify-Topic": "products/update"})
     assert response.status_code == 401
+
+
+def test_stripe_paid_webhook_marks_order_paid_and_blocks_unrefunded_cancel(client, monkeypatch):
+    account = register(client, "stripe-paid@example.com", "Stripe Paid Workspace")
+    headers = auth(account["access_token"])
+    product = client.post("/api/v1/products", headers=headers, json={
+        "name": "Paid Product", "sku": "PAID-001", "price": "22.50", "stock": 2
+    }).json()
+    order = client.post("/api/v1/orders", headers=headers, json={
+        "customer_name": "Paid Customer", "customer_email": "paid@example.com",
+        "items": [{"product_id": product["id"], "quantity": 1}],
+    }).json()
+    db = client.testing_session()
+    stored = db.get(main.Order, order["id"])
+    stored.stripe_session_id = "cs_test_verified"
+    db.commit()
+    db.close()
+
+    event = {
+        "type": "checkout.session.completed",
+        "data": {"object": {
+            "id": "cs_test_verified", "payment_status": "paid",
+            "amount_total": 2250, "currency": "usd",
+            "metadata": {"order_id": str(order["id"]), "workspace_id": str(account["workspace"]["id"])},
+        }},
+    }
+    raw = json.dumps(event).encode()
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_secret")
+    timestamp = str(int(time.time()))
+    digest = hmac.new(b"whsec_test_secret", timestamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
+    webhook = client.post("/api/v1/payments/stripe/webhook", content=raw,
+        headers={"Stripe-Signature": f"t={timestamp},v1={digest}"})
+    assert webhook.status_code == 200
+    orders = client.get("/api/v1/orders", headers=headers).json()
+    assert orders[0]["payment_status"] == "paid"
+    blocked = client.patch(f"/api/v1/orders/{order['id']}/status", headers=headers,
+        json={"status": "cancelled"})
+    assert blocked.status_code == 409
