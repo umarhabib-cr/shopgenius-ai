@@ -1,5 +1,6 @@
 import pytest
 import hashlib
+import base64
 import hmac
 import json
 import time
@@ -820,3 +821,36 @@ def test_email_verification_gate_can_be_enforced_for_login(client, monkeypatch):
         "email": "verified-gate@example.com", "password": "correct-horse-battery"
     })
     assert allowed.status_code == 200
+
+
+def test_shopify_inventory_webhook_updates_available_stock_across_locations(client, monkeypatch):
+    account = register(client, "shopify-stock@example.com", "Shopify Stock Workspace")
+    headers = auth(account["access_token"])
+    product = client.post("/api/v1/products", headers=headers, json={
+        "name": "Shopify Stock Item", "sku": "SHOP-STOCK-1", "price": "8.00", "stock": 1
+    }).json()
+    db = client.testing_session()
+    connection = main.ShopifyConnection(
+        workspace_id=account["workspace"]["id"], shop_domain="stock-store.myshopify.com",
+        access_token_encrypted=main.shopify_cipher().encrypt(b"shop-token").decode(),
+        scopes="read_inventory",
+    )
+    db.add(connection)
+    db.get(main.Product, product["id"]).shopify_inventory_item_id = "inventory-123"
+    db.commit()
+    db.close()
+
+    class FakeResponse:
+        def raise_for_status(self): pass
+        def json(self): return {"inventory_levels": [{"available": 5}, {"available": 3}]}
+
+    monkeypatch.setattr(main.httpx, "get", lambda *args, **kwargs: FakeResponse())
+    raw = json.dumps({"inventory_item_id": 123}).encode()
+    signature = base64.b64encode(hmac.new(b"test-secret", raw, hashlib.sha256).digest()).decode()
+    monkeypatch.setenv("SHOPIFY_API_SECRET", "test-secret")
+    response = client.post("/api/v1/integrations/shopify/webhook", content=raw,
+        headers={"X-Shopify-Hmac-Sha256": signature, "X-Shopify-Shop-Domain": "stock-store.myshopify.com",
+                 "X-Shopify-Topic": "inventory_levels/update"})
+    assert response.status_code == 200
+    refreshed = client.get(f"/api/v1/products/{product['id']}", headers=headers)
+    assert refreshed.json()["stock"] == 8
