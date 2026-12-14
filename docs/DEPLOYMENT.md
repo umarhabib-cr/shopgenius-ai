@@ -3,11 +3,11 @@
 ## Before deployment
 
 - Use a dedicated PostgreSQL instance and persistent storage for the API `/app/uploads` volume.
-- Set `APP_ENV=production`, a unique random `JWT_SECRET_KEY` (32+ characters), `REQUIRE_EMAIL_VERIFICATION=true`, exact `CORS_ORIGINS`, public HTTPS `APP_URL` and correct `FRONTEND_URL`.
+- Set `APP_ENV=production`, a unique random `JWT_SECRET_KEY` (32+ characters), `REQUIRE_EMAIL_VERIFICATION=true`, exact `CORS_ORIGINS`, public HTTPS `APP_URL`, correct `FRONTEND_URL` and `FRONTEND_PUBLIC_URL`.
 - Configure SMTP host, credentials, sender and TLS. Production startup refuses to enforce email verification without SMTP host/from.
-- Configure Shopify app OAuth callback and webhook URLs, then supply `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` and approved scopes.
-- Configure Stripe secret/webhook keys, currency and success/cancel URLs. Subscribe to the checkout completed, expired and async-payment-failed events.
-- Keep all credentials in the deployment secret manager. Never commit them or paste them into chat.
+- Configure Shopify app OAuth callback and webhook URLs, then supply `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` and approved scopes including `write_inventory` if stock write-back is needed. Reauthorize the app after adding scopes.
+- Configure Stripe secret/webhook keys, currency and success/cancel URLs. Subscribe to `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_failed` and `refund.updated`.
+- Configure `SHIPPO_API_TOKEN` if you want automated carrier tracking refresh; shipment records can also be maintained manually.\n- Keep all credentials in the deployment secret manager. Never commit them or paste them into chat.
 
 ## Start and verify
 
@@ -21,7 +21,7 @@
 
 ## Backups and recovery
 
-- Run `bash scripts/backup.sh` to back up PostgreSQL and product uploads together.
+- Docker Compose runs a scheduled backup sidecar that writes PostgreSQL dumps and product-upload archives to `./backups`. Configure `BACKUP_INTERVAL_HOURS` and `BACKUP_RETENTION_DAYS`.\n- Run `bash scripts/backup.sh` for an additional on-demand backup.
 - Copy backups to encrypted off-host storage with restricted access and a retention policy.
 - Test restores regularly in an isolated environment with `bash scripts/restore.sh <backup-directory>`.
 - Do not assume a successful backup command proves recoverability. Verify row counts, uploaded files and application behavior after restore.
@@ -32,7 +32,7 @@
 - Configure centralized logs, alerting, uptime monitoring and resource limits.
 - Add distributed rate limiting for login, password reset, invitation and webhook endpoints at the proxy/API gateway.
 - Define a privacy/data-retention policy and complete Shopify protected-customer-data review where required.
-- Configure a tested refund workflow, shipping carrier integration, tax rules and inventory write-back before treating this as a complete commerce operations suite.
+- Complete shipping-label purchase, tax calculation, Shopify-originated refund synchronization and multi-location inventory reconciliation before treating this as a full commerce operations suite.
 - Run staging acceptance tests with real provider test credentials before production traffic.
 
 ## Added application operations
