@@ -210,3 +210,53 @@ def test_image_upload_rejects_unsupported_file(client):
         files={"file": ("bad.txt", b"not an image", "text/plain")},
     )
     assert response.status_code == 415
+
+
+
+def test_product_variant_crud_and_workspace_isolation(client):
+    owner = register(client, "variants-owner@example.com", "Variant Store")
+    other = register(client, "variants-other@example.com", "Other Variant Store")
+    headers = auth(owner["access_token"])
+    other_headers = auth(other["access_token"])
+    product = client.post(
+        "/api/v1/products",
+        headers=headers,
+        json={"name": "T-Shirt", "sku": "TSHIRT-BASE", "price": "20.00", "stock": 5},
+    ).json()
+    product_id = product["id"]
+
+    created = client.post(
+        f"/api/v1/products/{product_id}/variants",
+        headers=headers,
+        json={"name": "Blue / Medium", "sku": "TSHIRT-BLUE-M", "price": "22.00", "stock": 4, "attributes": {"color": "Blue", "size": "M"}},
+    )
+    assert created.status_code == 201
+    variant_id = created.json()["id"]
+    assert created.json()["attributes"]["size"] == "M"
+
+    duplicate = client.post(
+        f"/api/v1/products/{product_id}/variants",
+        headers=headers,
+        json={"name": "Duplicate", "sku": "TSHIRT-BLUE-M", "stock": 0},
+    )
+    assert duplicate.status_code == 409
+
+    listed = client.get(f"/api/v1/products/{product_id}/variants", headers=headers)
+    assert listed.status_code == 200 and len(listed.json()) == 1
+    assert client.get(f"/api/v1/products/{product_id}/variants", headers=other_headers).status_code == 404
+    assert client.patch(
+        f"/api/v1/products/{product_id}/variants/{variant_id}",
+        headers=other_headers,
+        json={"stock": 99},
+    ).status_code == 404
+
+    updated = client.patch(
+        f"/api/v1/products/{product_id}/variants/{variant_id}",
+        headers=headers,
+        json={"stock": 2},
+    )
+    assert updated.status_code == 200 and updated.json()["stock"] == 2
+    assert client.delete(
+        f"/api/v1/products/{product_id}/variants/{variant_id}",
+        headers=headers,
+    ).status_code == 204
