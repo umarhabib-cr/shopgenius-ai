@@ -76,6 +76,8 @@ export default function Home() {
   const [generatedContent, setGeneratedContent] = useState<{title:string;short_description:string;long_description:string;seo_title:string;meta_description:string;bullet_points:string[];provider:string} | null>(null);
   const [contentError, setContentError] = useState("");
   const [supportQuestion, setSupportQuestion] = useState("");
+  const [supportOrderNumber, setSupportOrderNumber] = useState("");
+  const [supportCustomerEmail, setSupportCustomerEmail] = useState("");
   const [supportAnswer, setSupportAnswer] = useState<{answer:string;sources:string[];provider:string} | null>(null);
   const [supportError, setSupportError] = useState("");
   const [supportLoading, setSupportLoading] = useState(false);
@@ -189,7 +191,7 @@ export default function Home() {
       const response = await fetch(`${API_URL}/api/v1/support/ask`, {
         method: "POST",
         headers: requestHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ question: supportQuestion }),
+        body: JSON.stringify({ question: supportQuestion, order_number: supportOrderNumber || null, customer_email: supportCustomerEmail || null }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail || "Support assistant failed.");
@@ -450,8 +452,8 @@ export default function Home() {
     </section>
 
     <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12">
-      <div className="mb-6"><p className="text-xs tracking-[.2em] text-[var(--muted)]">STORE SUPPORT</p><h2 className="mt-2 text-2xl font-semibold">Catalogue-aware support assistant</h2><p className="mt-2 text-sm text-[var(--muted)]">Ask questions about products. The assistant is restricted to your workspace catalogue and will not invent order or delivery details.</p></div>
-      <form onSubmit={askSupport} className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row"><input required minLength={2} maxLength={2000} placeholder="Ask about price, availability or product details..." value={supportQuestion} onChange={e => setSupportQuestion(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><button disabled={supportLoading} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{supportLoading ? "Thinking..." : "Ask assistant"}</button></form>
+      <div className="mb-6"><p className="text-xs tracking-[.2em] text-[var(--muted)]">STORE SUPPORT</p><h2 className="mt-2 text-2xl font-semibold">Catalogue-aware support assistant</h2><p className="mt-2 text-sm text-[var(--muted)]">Ask product questions or verify an order using its order number and the customer email recorded at checkout. Shipping and payment status are not connected.</p></div>
+      <form onSubmit={askSupport} className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 md:grid-cols-2"><input required minLength={2} maxLength={2000} placeholder="Ask about price, availability or an order..." value={supportQuestion} onChange={e => setSupportQuestion(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm md:col-span-2" /><input placeholder="Order number (optional)" value={supportOrderNumber} onChange={e => setSupportOrderNumber(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><input type="email" placeholder="Customer email (required with order number)" value={supportCustomerEmail} onChange={e => setSupportCustomerEmail(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><button disabled={supportLoading} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50 md:col-span-2">{supportLoading ? "Thinking..." : "Ask assistant"}</button></form>
       {supportError && <p role="alert" className="mt-3 text-xs text-rose-300">{supportError}</p>}
       {supportAnswer && <article className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><p className="whitespace-pre-wrap text-sm leading-6">{supportAnswer.answer}</p><p className="mt-3 text-[10px] text-[var(--muted)]">Source SKUs: {supportAnswer.sources.join(", ") || "No catalogue match"} · {supportAnswer.provider}</p></article>}
     </section>
