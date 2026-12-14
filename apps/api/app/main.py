@@ -624,7 +624,6 @@ def list_reviews(
     product_id: int | None = Query(default=None, gt=0),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    response: Response = None,
     membership: Membership = Depends(get_current_membership),
     db: Session = Depends(get_db),
 ):
