@@ -11,7 +11,9 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - Product catalogue API: create, list, search, retrieve, update and delete products, including workspace-scoped product variants.
 - Inventory summary: product count, total units, stock value and low-stock count.
 - Review intelligence API: manual review ingestion, CSV import with row validation and duplicate detection, workspace-safe review filtering, rating and sentiment summaries, and recurring positive/negative terms.
-- Shopping assistant recommendation endpoint: workspace-scoped product discovery ranked by query relevance, optional category and budget constraints, stock-aware explanations, and bounded result counts.
+- Shopping assistant: workspace-scoped product recommendations plus catalogue-grounded support answers with strict limits on unsupported order and policy claims.
+- AI Content Studio: configurable OpenAI/Gemini product copy generation for descriptions, SEO titles, meta descriptions and feature bullets; generated copy is returned for review and is not auto-published.
+- Alembic migration infrastructure, run before API startup in Docker.
 - Connected dashboard: live API-backed catalogue, product creation, editing, search, category filters, pagination, image uploads and CSV import/export.
 - PostgreSQL persistence through SQLAlchemy.
 - Docker Compose foundation for the web app, API and database.
@@ -75,13 +77,13 @@ pytest -q
 
 ## Roadmap
 
-1. Database migrations, refresh-token rotation, password recovery and email verification.
-2. Review ingestion, sentiment analysis and summaries.
-3. AI product content generation.
-4. Conversational product discovery and comparison.
-5. Store support assistant and Shopify integration.
+1. Refresh-token rotation, password recovery, email verification and a complete data-preserving upgrade path for older installations.
+2. Stronger multilingual review sentiment and semantic review summaries.
+3. AI content publishing workflow and saved content history.
+4. Stateful conversational product discovery and comparisons.
+5. Shopify integration, order-aware support and store policy knowledge base.
 6. Team invitations and workspace switching.
-7. Analytics, integration hardening and production deployment.
+7. Payments, advanced analytics, monitoring, backups and production hardening.
 
 
 
@@ -134,3 +136,38 @@ Sentiment currently uses a transparent, deterministic keyword-and-rating baselin
 - Results include the matching product, a transparent keyword relevance score, and reasons such as search-term matches, budget fit and stock status.
 
 This first iteration is deterministic catalogue retrieval, not an LLM conversation engine. It never searches or recommends products belonging to another workspace. Natural-language dialogue, conversation history and LLM-based ranking are planned separately.
+
+
+## AI provider configuration
+
+AI features are optional. The catalogue, reviews and deterministic product recommendations work with `AI_PROVIDER=none`. To enable generation and LLM-backed support, set one provider in `.env`:
+
+```dotenv
+AI_PROVIDER=openai
+OPENAI_API_KEY=your-key
+OPENAI_MODEL=gpt-4o-mini
+```
+
+Or use Gemini:
+
+```dotenv
+AI_PROVIDER=gemini
+GEMINI_API_KEY=your-key
+GEMINI_MODEL=gemini-2.0-flash
+```
+
+Never commit real keys. The content generator only uses stored catalogue facts and explicitly avoids inventing missing specifications. Review generated text before publishing. The support assistant is limited to catalogue facts; order status, shipping, refunds and store policies are not connected.
+
+## Database migrations
+
+The API container runs `alembic upgrade head` before starting FastAPI. For local manual runs from `apps/api`:
+
+```bash
+alembic upgrade head
+```
+
+The initial baseline creates missing tables from the current ORM metadata. It does not transform arbitrary legacy columns or repair data from incompatible historical schemas. Back up an existing database before upgrading; older installations with schema drift need a reviewed, data-preserving migration before production use.
+
+## Current scope and production readiness
+
+This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication, variants, review ingestion/insights, product discovery, configurable AI copy generation and catalogue-grounded support are implemented. Shopify OAuth/sync, payments, order management, email delivery, password recovery, refresh-token rotation, team invitations, workspace switching, semantic review intelligence, support conversation history and a full analytics suite remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
