@@ -23,10 +23,18 @@ docker compose stop web api || true
 docker compose up -d db
 docker compose exec -T db sh -lc 'until pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done'
 echo "Restoring PostgreSQL..."
-docker compose exec -T db sh -lc 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$BACKUP_DIR/database.dump"
+docker compose exec -T db sh -lc 'pg_restore --clean --if-exists --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$BACKUP_DIR/database.dump"
 
 docker compose up -d api
-until docker compose exec -T api python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)" >/dev/null 2>&1; do sleep 2; done
+api_ready=0
+for attempt in {1..60}; do
+  if docker compose exec -T api python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)" >/dev/null 2>&1; then
+    api_ready=1
+    break
+  fi
+  sleep 2
+done
+[[ "$api_ready" == "1" ]] || { echo "API did not become ready after restore." >&2; exit 1; }
 echo "Restoring product uploads..."
 docker compose exec -T api sh -lc 'find /app/uploads -mindepth 1 -delete && tar -xzf - -C /app/uploads' < "$BACKUP_DIR/product_uploads.tar.gz"
 docker compose up -d web
