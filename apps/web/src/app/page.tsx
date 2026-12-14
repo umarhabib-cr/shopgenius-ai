@@ -88,6 +88,22 @@ export default function Home() {
 
   useEffect(() => { const saved = window.localStorage.getItem("shopgenius_access_token"); const savedWorkspace = window.localStorage.getItem("shopgenius_workspace_id"); if (saved) setToken(saved); if (savedWorkspace) setSelectedWorkspaceId(savedWorkspace); setAuthReady(true); }, []);
 
+  const apiFetch = async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    const currentToken = token || window.localStorage.getItem("shopgenius_access_token") || "";
+    if (currentToken) headers.set("Authorization", `Bearer ${currentToken}`);
+    const request = () => fetch(input, { ...init, headers, credentials: "include" });
+    const response = await request();
+    if (response.status !== 401 || String(input).includes("/api/v1/auth/")) return response;
+    const refreshed = await apiFetch(`${API_URL/api/v1/auth/refresh`, { method: "POST", credentials: "include" });
+    if (!refreshed.ok) return response;
+    const payload = await refreshed.json();
+    window.localStorage.setItem("shopgenius_access_token", payload.access_token);
+    setToken(payload.access_token);
+    headers.set("Authorization", `Bearer ${payload.access_token}`);
+    return request();
+  };
+
   const requestHeaders = (extra: Record<string, string> = {}) => ({ ...extra, Authorization: `Bearer ${token}`, ...(selectedWorkspaceId ? { "X-Workspace-ID": selectedWorkspaceId } : {}) });
 
   useEffect(() => {
@@ -293,14 +309,14 @@ export default function Home() {
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/auth/${authMode}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(authMode === "register" ? authForm : { email: authForm.email, password: authForm.password }) });
+      const response = await apiFetch(`${API_URL}/api/v1/auth/${authMode}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(authMode === "register" ? authForm : { email: authForm.email, password: authForm.password }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Authentication failed.");
       window.localStorage.setItem("shopgenius_access_token", body.access_token); setToken(body.access_token); if (body.workspace?.id) { const id = String(body.workspace.id); setSelectedWorkspaceId(id); window.localStorage.setItem("shopgenius_workspace_id", id); }
     } catch (err) { setError(err instanceof Error ? err.message : "Authentication failed."); }
     finally { setSaving(false); }
   }
 
-  function signOut() { window.localStorage.removeItem("shopgenius_access_token"); window.localStorage.removeItem("shopgenius_workspace_id"); setWorkspaces([]); setSelectedWorkspaceId(""); setToken(null); setProducts([]); setSummary({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0, total_orders: 0, pending_orders: 0, cancelled_orders: 0, fulfilled_revenue: "0" }); }
+  function signOut() { void fetch(`${API_URL}/api/v1/auth/logout`, { method: "POST", credentials: "include" }); window.localStorage.removeItem("shopgenius_access_token"); window.localStorage.removeItem("shopgenius_workspace_id"); setWorkspaces([]); setSelectedWorkspaceId(""); setToken(null); setProducts([]); setSummary({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0, total_orders: 0, pending_orders: 0, cancelled_orders: 0, fulfilled_revenue: "0" }); }
 
   function beginEdit(product: Product) {
     setEditingId(product.id);
