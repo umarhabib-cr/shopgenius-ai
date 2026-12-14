@@ -21,6 +21,7 @@ type Review = { id: number; product_id: number | null; reviewer_name: string; ra
 type ReviewInsights = { total_reviews: number; average_rating: number; sentiment: { positive: number; neutral: number; negative: number }; top_positive_themes: { term: string; mentions: number }[]; top_negative_themes: { term: string; mentions: number }[]; sentiment_method: string };
 type Recommendation = { product: Product; relevance_score: number; reasons: string[] };
 type Workspace = { id: number; name: string; slug: string; role: string };
+type PendingInvitation = { id: number; invited_email: string; role: string; expires_at: string };
 const modules = [
   { icon: ChartNoAxesCombined, title: "Advanced analytics", description: "Sales, revenue, conversion and customer cohort reporting once order data is connected." },
   { icon: Boxes, title: "Shopify integration", description: "OAuth, catalogue sync, inventory sync and webhook processing." },
@@ -33,6 +34,13 @@ export default function Home() {
   const [token, setToken] = useState<string | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<"member" | "admin">("member");
+  const [inviteToken, setInviteToken] = useState("");
+  const [acceptToken, setAcceptToken] = useState("");
+  const [pendingInvitations, setPendingInvitations] = useState<PendingInvitation[]>([]);
+  const [inviteMessage, setInviteMessage] = useState("");
+  const [inviteError, setInviteError] = useState("");
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<"register" | "login">("register");
   const [authForm, setAuthForm] = useState({ email: "", password: "", full_name: "", workspace_name: "" });
@@ -201,6 +209,49 @@ export default function Home() {
   }
 
 
+
+  async function createInvitation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setInviteError(""); setInviteMessage(""); setInviteToken("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/workspaces/invitations`, {
+        method: "POST", headers: requestHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ email: inviteEmail, role: inviteRole }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || "Could not create invitation.");
+      setInviteToken(body.invitation_token);
+      setInviteMessage(`Invitation created for ${body.invited_email}. Share the token securely; it expires ${new Date(body.expires_at).toLocaleString()}.`);
+      setInviteEmail("");
+      const list = await fetch(`${API_URL}/api/v1/workspaces/invitations`, { headers: requestHeaders(), cache: "no-store" });
+      if (list.ok) setPendingInvitations(await list.json());
+    } catch (err) { setInviteError(err instanceof Error ? err.message : "Could not create invitation."); }
+    finally { setSaving(false); }
+  }
+
+  async function acceptInvitation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setInviteError(""); setInviteMessage("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/workspaces/invitations/accept`, {
+        method: "POST", headers: requestHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ token: acceptToken }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || "Could not accept invitation.");
+      setInviteMessage("Invitation accepted. Switch to the new workspace from the workspace selector.");
+      setAcceptToken("");
+      const rowsResponse = await fetch(`${API_URL}/api/v1/workspaces`, { headers: { Authorization: `Bearer ${token}` } });
+      if (rowsResponse.ok) setWorkspaces(await rowsResponse.json());
+    } catch (err) { setInviteError(err instanceof Error ? err.message : "Could not accept invitation."); }
+    finally { setSaving(false); }
+  }
+
+  async function loadInvitations() {
+    if (!token || !selectedWorkspaceId) return;
+    const response = await fetch(`${API_URL}/api/v1/workspaces/invitations`, { headers: requestHeaders(), cache: "no-store" });
+    if (response.ok) setPendingInvitations(await response.json());
+    else setPendingInvitations([]);
+  }
+
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError("");
     try {
@@ -367,6 +418,16 @@ export default function Home() {
       <form onSubmit={askSupport} className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row"><input required minLength={2} maxLength={2000} placeholder="Ask about price, availability or product details..." value={supportQuestion} onChange={e => setSupportQuestion(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><button disabled={supportLoading} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{supportLoading ? "Thinking..." : "Ask assistant"}</button></form>
       {supportError && <p role="alert" className="mt-3 text-xs text-rose-300">{supportError}</p>}
       {supportAnswer && <article className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><p className="whitespace-pre-wrap text-sm leading-6">{supportAnswer.answer}</p><p className="mt-3 text-[10px] text-[var(--muted)]">Source SKUs: {supportAnswer.sources.join(", ") || "No catalogue match"} · {supportAnswer.provider}</p></article>}
+    </section>
+
+
+    <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-10">
+      <div className="mb-5"><p className="text-xs tracking-[.2em] text-[var(--muted)]">TEAM ACCESS</p><h2 className="mt-2 text-xl font-semibold">Invite teammates</h2><p className="mt-2 text-sm text-[var(--muted)]">Owners and admins can issue seven-day, single-use invitation tokens. Email delivery is not configured, so share tokens privately.</p></div>
+      {workspaces.find(workspace => String(workspace.id) === selectedWorkspaceId && ["owner","admin"].includes(workspace.role)) && <form onSubmit={createInvitation} className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 md:grid-cols-[1fr_160px_auto]"><input type="email" required placeholder="Teammate email address" value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><select value={inviteRole} onChange={e => setInviteRole(e.target.value as "member" | "admin")} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"><option value="member">Member</option><option value="admin">Admin</option></select><button disabled={saving} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">Create invitation</button></form>}
+      {inviteToken && <div className="mt-3 rounded-xl border border-[var(--border)] p-4"><p className="text-xs font-semibold">One-time invitation token</p><code className="mt-2 block break-all text-xs text-[var(--muted)]">{inviteToken}</code><button type="button" onClick={() => void navigator.clipboard.writeText(inviteToken)} className="mt-3 text-xs underline">Copy token</button></div>}
+      <form onSubmit={acceptInvitation} className="mt-3 flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row"><input required minLength={20} placeholder="Paste an invitation token to join a workspace" value={acceptToken} onChange={e => setAcceptToken(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><button disabled={saving} className="rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm">Accept invitation</button></form>
+      {inviteMessage && <p className="mt-3 text-xs text-emerald-300">{inviteMessage}</p>}{inviteError && <p role="alert" className="mt-3 text-xs text-rose-300">{inviteError}</p>}
+      {workspaces.find(workspace => String(workspace.id) === selectedWorkspaceId && ["owner","admin"].includes(workspace.role)) && <div className="mt-4"><button type="button" onClick={() => void loadInvitations()} className="text-xs underline">Refresh pending invitations</button><ul className="mt-2 space-y-2">{pendingInvitations.map(invitation => <li key={invitation.id} className="flex flex-wrap justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-xs"><span>{invitation.invited_email} · {invitation.role}</span><span className="text-[var(--muted)]">Expires {new Date(invitation.expires_at).toLocaleDateString()}</span></li>)}</ul></div>}
     </section>
 
     {workspaces.length > 1 && <section className="mx-auto max-w-7xl border-b border-[var(--border)] py-4"><label htmlFor="workspace-switcher" className="mr-3 text-xs text-[var(--muted)]">ACTIVE WORKSPACE</label><select id="workspace-switcher" value={selectedWorkspaceId} onChange={event => { const id = event.target.value; setSelectedWorkspaceId(id); window.localStorage.setItem("shopgenius_workspace_id", id); setPage(1); }} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">{workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name} · {workspace.role}</option>)}</select></section>}
