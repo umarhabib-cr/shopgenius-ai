@@ -139,10 +139,11 @@ Sentiment currently uses a transparent, deterministic keyword-and-rating baselin
 ## Shopping assistant (catalogue retrieval baseline)
 
 - `POST /api/v1/assistant/recommendations` — authenticated, tenant-scoped recommendations.
+- `POST /api/v1/assistant/compare` — compare two to four products from the active workspace; duplicate IDs and cross-workspace IDs are rejected.
 - Request fields: `query` (required), optional `category`, optional `max_price`, and `limit` (1–20).
 - Results include the matching product, a transparent keyword relevance score, and reasons such as search-term matches, budget fit and stock status.
 
-This first iteration is deterministic catalogue retrieval, not an LLM conversation engine. It never searches or recommends products belonging to another workspace. Natural-language dialogue, conversation history and LLM-based ranking are planned separately.
+This first iteration is deterministic catalogue retrieval, not an LLM conversation engine. It never searches or recommends products belonging to another workspace. The support assistant can include up to ten recent user/assistant turns as context when an AI provider is configured. The dashboard keeps this short conversation in client memory for the current session; it is not a durable customer-chat history system. LLM-based product ranking and persistent shopper conversation records remain future work.
 
 
 ## AI provider configuration
@@ -177,7 +178,7 @@ The initial baseline creates missing tables from the current ORM metadata. It do
 
 ## Current scope and production readiness
 
-This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication and switching, invitations, variants, review ingestion/insights, deterministic product discovery, configurable AI copy generation, catalogue-grounded support with verified order lookup, manual order management and basic paid-sales analytics are implemented. Account refresh rotation, password reset, email verification, Shopify OAuth/product/order sync, Stripe Checkout and payment webhooks are implemented behind provider configuration. They are not live until valid SMTP, Shopify and Stripe credentials are supplied and staging verification is completed. Semantic review intelligence, stateful support conversations, shipping carrier integration, refunds, Shopify inventory write-back, advanced analytics, observability and automated backups remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
+This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication and switching, invitations, variants, review ingestion/insights, deterministic product discovery, configurable AI copy generation, catalogue-grounded support with verified order lookup and session conversation context, product comparisons, manual order management and 30-day paid-sales analytics are implemented. Account refresh rotation, password reset, email verification, Shopify OAuth/product/order sync, Stripe Checkout and payment webhooks are implemented behind provider configuration. They are not live until valid SMTP, Shopify and Stripe credentials are supplied and staging verification is completed. Semantic review intelligence, stateful support conversations, shipping carrier integration, refunds, Shopify inventory write-back, advanced analytics, observability and automated backups remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
 
 
 ## Workspace team invitations
