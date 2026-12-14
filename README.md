@@ -137,7 +137,7 @@ Never commit real API keys, passwords, tokens, customer data or production expor
 - `GET /api/v1/reviews` — list reviews with optional `sentiment`, `rating`, `product_id`, `page` and `page_size` filters. Total results are returned in `X-Total-Count`.
 - `GET /api/v1/reviews/insights` — workspace-level review count, average rating, sentiment distribution and frequently mentioned positive/negative terms. Pass `product_id` for a product-specific report.
 
-Sentiment currently uses a transparent, deterministic keyword-and-rating baseline; it is not an LLM classification model. The theme list counts individual terms, not semantic topics. AI-assisted summaries and stronger multilingual sentiment analysis are planned as a later layer.
+Sentiment currently uses a transparent, deterministic keyword-and-rating baseline; it is not an LLM classification model. The theme list counts individual terms, not semantic topics. AI-assisted review summaries are available at `POST /api/v1/reviews/ai-summary` when an AI provider is configured. Multilingual semantic sentiment classification remains a future enhancement.
 
 
 ## Shopping assistant (catalogue retrieval baseline)
@@ -147,7 +147,7 @@ Sentiment currently uses a transparent, deterministic keyword-and-rating baselin
 - Request fields: `query` (required), optional `category`, optional `max_price`, and `limit` (1–20).
 - Results include the matching product, a transparent keyword relevance score, and reasons such as search-term matches, budget fit and stock status.
 
-This first iteration is deterministic catalogue retrieval, not an LLM conversation engine. It never searches or recommends products belonging to another workspace. The support assistant can include up to ten recent user/assistant turns as context when an AI provider is configured. The dashboard keeps this short conversation in client memory for the current session; it is not a durable customer-chat history system. LLM-based product ranking and persistent shopper conversation records remain future work.
+Product discovery currently uses deterministic workspace-scoped keyword retrieval, not LLM-ranked product selection. The public storefront support assistant stores conversation messages in PostgreSQL and can use published store policies and catalogue facts as grounding. LLM ranking remains a future enhancement.
 
 
 ## AI provider configuration
@@ -168,7 +168,7 @@ GEMINI_API_KEY=your-key
 GEMINI_MODEL=gemini-2.0-flash
 ```
 
-Never commit real keys. The content generator only uses stored catalogue facts and explicitly avoids inventing missing specifications. Review generated text before publishing. The support assistant is grounded in catalogue facts and can look up an order after matching its order number and customer email in the active workspace. Shipping events, refunds and store policies are not connected.
+Never commit real keys. The content generator only uses stored catalogue facts and explicitly avoids inventing missing specifications. Review generated text before publishing. The support assistant is grounded in catalogue facts and can look up an order after matching its order number and customer email in the active workspace. Public shopper support can retrieve published store policies and persists its conversations. Shipment tracking and Stripe refund operations are available through the operations module.
 
 ## Database migrations
 
@@ -205,7 +205,7 @@ The create endpoint returns the raw invitation token once for secure manual shar
 - Order items preserve product name, SKU and unit-price snapshots if the catalogue changes later.
 - Dashboard summary includes total, pending and cancelled orders plus confirmed paid revenue and fulfilled paid revenue.
 
-Orders can be entered manually or imported from Shopify. Shopify imports do not double-reserve inventory. Manual orders can use the Stripe Checkout session flow when configured. The system does not send shipping labels, calculate tax/shipping or provide refunds.
+Orders can be entered manually or imported from Shopify. Shopify imports do not double-reserve inventory. Manual orders can use the Stripe Checkout session flow when configured. The system supports manual shipment records, optional Shippo tracking refresh and Stripe refunds. It does not purchase shipping labels or calculate tax/shipping.
 
 
 ## Order-aware support lookup
@@ -228,7 +228,7 @@ The authenticated workspace support endpoint `POST /api/v1/support/ask` can answ
 
 - `POST /api/v1/orders/{order_id}/checkout` creates a hosted Stripe Checkout session for an existing pending order. The order is workspace-scoped and owner/admin protected.
 - `POST /api/v1/payments/stripe/webhook` verifies Stripe's timestamped HMAC signature, matches the checkout session and workspace metadata, checks amount and currency, and records paid/expired states. A paid order cannot be cancelled without a verified refund flow.
-- Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STORE_CURRENCY`, `NEXT_PUBLIC_STORE_CURRENCY`, `PAYMENT_SUCCESS_URL` and `PAYMENT_CANCEL_URL`. Keep the backend and frontend currency values identical. Zero- and two-decimal currencies are supported; three-decimal currencies are rejected until the product/order price schema supports three decimal places. Configure the Stripe webhook endpoint to the API URL above and subscribe to `checkout.session.completed`, `checkout.session.expired` and `checkout.session.async_payment_failed`.
+- Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STORE_CURRENCY`, `NEXT_PUBLIC_STORE_CURRENCY`, `PAYMENT_SUCCESS_URL` and `PAYMENT_CANCEL_URL`. Keep the backend and frontend currency values identical. Zero- and two-decimal currencies are supported; three-decimal currencies are rejected until the product/order price schema supports three decimal places. Configure the Stripe webhook endpoint to the API URL above and subscribe to `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_failed` and `refund.updated`.
 - Stripe keys are never returned to the browser. The frontend redirects to Stripe-hosted checkout. No live transaction can be exercised until valid merchant credentials and webhook configuration are supplied.
 
 
@@ -237,8 +237,8 @@ The authenticated workspace support endpoint `POST /api/v1/support/ask` can answ
 - `GET /api/v1/integrations/shopify/connect?shop=your-store.myshopify.com` starts the protected OAuth flow for the selected workspace. The callback validates Shopify's HMAC and the one-time 10-minute state before exchanging the authorization code.
 - Offline access tokens are encrypted at rest using a Fernet key derived from `JWT_SECRET_KEY`. Changing that secret requires reconnecting the Shopify store.
 - `POST /api/v1/integrations/shopify/sync` imports product variants into the workspace catalogue. `POST /api/v1/integrations/shopify/sync-orders` imports existing Shopify orders. `POST /api/v1/integrations/shopify/webhook` verifies Shopify's webhook HMAC and applies product and order lifecycle events plus aggregated available-inventory updates across Shopify locations.
-- Configure `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_SCOPES` and a public HTTPS `APP_URL`. In the Shopify app configuration, set the OAuth redirect URL to `{APP_URL}/api/v1/integrations/shopify/callback` and webhook delivery URL to `{APP_URL}/api/v1/integrations/shopify/webhook`. The app needs `read_products`, `read_inventory`, `read_orders` and `write_webhooks` scopes. Install/reinstall after changing scopes.
-- Product sync maps each Shopify variant to a local catalogue product. Shopify orders are imported with their external IDs, customer/order snapshots, payment state and fulfilment/cancellation state. Shopify order imports do not reserve stock a second time because Shopify owns inventory for those records. Customer accounts, refunds and inventory write-back are not synchronized. Shopify inventory is synchronized inbound from inventory-level webhooks; the app does not push stock changes back to Shopify.
+- Configure `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_SCOPES` and a public HTTPS `APP_URL`. In the Shopify app configuration, set the OAuth redirect URL to `{APP_URL}/api/v1/integrations/shopify/callback` and webhook delivery URL to `{APP_URL}/api/v1/integrations/shopify/webhook`. The app needs `read_products`, `read_inventory`, `read_orders`, `write_inventory` and `write_webhooks` scopes. Install/reinstall after changing scopes.
+- Product sync maps each Shopify variant to a local catalogue product. Shopify orders are imported with their external IDs, customer/order snapshots, payment state and fulfilment/cancellation state. Shopify order imports do not reserve stock a second time because Shopify owns inventory for those records. Shopify customer accounts and Shopify-originated refunds are not synchronized. Shopify inventory is synchronized inbound from inventory-level webhooks; workspace managers can also push local stock to the first active Shopify location with `POST /api/v1/integrations/shopify/push-inventory`.
 
 
 ## Backups and production operations
