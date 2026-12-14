@@ -1432,6 +1432,29 @@ def dashboard_summary(membership: Membership = Depends(get_current_membership), 
     }
 
 
+@app.get("/api/v1/dashboard/analytics", tags=["Dashboard"])
+def dashboard_analytics(membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
+    start = datetime.now(timezone.utc) - timedelta(days=30)
+    daily_rows = db.execute(
+        select(func.date(Order.paid_at), func.sum(Order.subtotal))
+        .where(Order.workspace_id == membership.workspace_id, Order.payment_status == "paid",
+               Order.paid_at.is_not(None), Order.paid_at >= start)
+        .group_by(func.date(Order.paid_at)).order_by(func.date(Order.paid_at))
+    ).all()
+    top_rows = db.execute(
+        select(OrderItem.product_name, func.sum(OrderItem.quantity), func.sum(OrderItem.line_total))
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(Order.workspace_id == membership.workspace_id, Order.payment_status == "paid")
+        .group_by(OrderItem.product_name)
+        .order_by(func.sum(OrderItem.line_total).desc()).limit(5)
+    ).all()
+    return {
+        "period_days": 30,
+        "daily_revenue": [{"date": str(day), "revenue": str(Decimal(str(amount or 0)).quantize(Decimal("0.01")))} for day, amount in daily_rows],
+        "top_products": [{"name": name, "units_sold": int(units or 0), "revenue": str(Decimal(str(revenue or 0)).quantize(Decimal("0.01")))} for name, units, revenue in top_rows],
+    }
+
+
 @app.get("/api/v1/products/{product_id}/variants", response_model=list[VariantRead], tags=["Product Variants"])
 def list_product_variants(
     product_id: int,
