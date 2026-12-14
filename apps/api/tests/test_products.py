@@ -478,7 +478,7 @@ def test_workspace_invitation_permissions_and_duplicate_pending_invites(client):
     finally:
         db.close()
 
-    member_headers = auth(member["access_token"])
+    member_headers = {**auth(member["access_token"]), "X-Workspace-ID": str(owner["workspace"]["id"])}
     forbidden = client.post("/api/v1/workspaces/invitations", headers=member_headers, json={
         "email": "newperson@example.com", "role": "member"
     })
