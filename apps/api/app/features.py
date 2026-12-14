@@ -24,7 +24,7 @@ from .models import (
 )
 from .main import (
     app, currency_minor_units, generate_ai_text_for_support, get_current_membership, get_current_user,
-    get_db, hash_secret, require_manager,
+    get_db, hash_secret, require_manager, shopify_cipher,
 )
 
 
@@ -605,3 +605,147 @@ def list_refunds(order_id: int, membership: Membership = Depends(get_current_mem
         RefundRecord.workspace_id == membership.workspace_id).order_by(RefundRecord.created_at.desc())).all()
     return [{"id": r.id, "amount": str(r.amount), "currency": r.currency, "status": r.status,
              "reason": r.reason, "created_at": r.created_at} for r in rows]
+
+
+# Shopify inventory write-back requires the explicit write_inventory OAuth scope.
+@app.post("/api/v1/integrations/shopify/push-inventory", tags=["Integrations"])
+def push_shopify_inventory(membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
+    connection = db.scalar(select(__import__("app.models", fromlist=["ShopifyConnection"]).ShopifyConnection).where(
+        __import__("app.models", fromlist=["ShopifyConnection"]).ShopifyConnection.workspace_id == membership.workspace_id))
+    if not connection:
+        raise HTTPException(status_code=409, detail="Connect a Shopify store first.")
+    try:
+        token = shopify_cipher().decrypt(connection.access_token_encrypted.encode()).decode()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Stored Shopify credentials are invalid. Reconnect the store.") from exc
+    headers = {"X-Shopify-Access-Token": token, "Content-Type": "application/json"}
+    base = "https://" + connection.shop_domain + "/admin/api/2026-10"
+    try:
+        locations_response = httpx.get(base + "/locations.json?limit=250", headers=headers, timeout=20.0)
+        locations_response.raise_for_status()
+        locations = locations_response.json().get("locations", [])
+        active = [location for location in locations if location.get("active", True)]
+        if not active:
+            raise HTTPException(status_code=409, detail="No active Shopify inventory location is available.")
+        location_id = active[0]["id"]
+        products = db.scalars(select(Product).where(
+            Product.workspace_id == membership.workspace_id,
+            Product.shopify_inventory_item_id.is_not(None))).all()
+        updated, skipped, errors = 0, 0, []
+        for product in products:
+            try:
+                response = httpx.post(base + "/inventory_levels/set.json", headers=headers,
+                    json={"location_id": location_id, "inventory_item_id": int(product.shopify_inventory_item_id),
+                          "available": product.stock}, timeout=20.0)
+                if response.status_code in {200, 201}:
+                    updated += 1
+                else:
+                    skipped += 1
+                    errors.append({"sku": product.sku, "status_code": response.status_code})
+            except (httpx.HTTPError, ValueError):
+                skipped += 1
+                errors.append({"sku": product.sku, "error": "Shopify request failed"})
+        return {"updated": updated, "skipped": skipped, "location_id": location_id, "errors": errors[:20]}
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Shopify inventory write-back failed. Check write_inventory scope.") from exc
+
+
+# Shippo tracking refresh. It updates tracking events, not shipping labels.
+@app.post("/api/v1/shipments/{shipment_id}/refresh", tags=["Fulfilment"])
+def refresh_shipment_tracking(shipment_id: int, membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
+    shipment = db.scalar(select(Shipment).where(
+        Shipment.id == shipment_id, Shipment.workspace_id == membership.workspace_id))
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found.")
+    api_key = os.getenv("SHIPPO_API_TOKEN", "")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="Configure SHIPPO_API_TOKEN to refresh carrier tracking.")
+    carrier = re.sub(r"[^a-z0-9_-]", "", shipment.carrier.lower())
+    try:
+        response = httpx.get("https://api.goshippo.com/tracks/" + carrier + "/" + shipment.tracking_number,
+            headers={"Authorization": "ShippoToken " + api_key}, timeout=20.0)
+        response.raise_for_status()
+        tracking = response.json()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Carrier tracking provider could not retrieve this shipment.") from exc
+    status_map = {"pre_transit": "label_created", "transit": "in_transit", "delivered": "delivered",
+                  "returned": "returned", "failure": "exception", "unknown": shipment.status}
+    provider_status = str(tracking.get("tracking_status", {}).get("status", "unknown")).lower()
+    shipment.status = status_map.get(provider_status, "exception" if provider_status else shipment.status)
+    latest = tracking.get("tracking_status") or {}
+    shipment.last_event = str(latest.get("status_details") or latest.get("status") or "")[:2000]
+    if shipment.status == "delivered" and shipment.delivered_at is None:
+        shipment.delivered_at = datetime.now(timezone.utc)
+    if shipment.status in {"in_transit", "out_for_delivery", "delivered"} and shipment.shipped_at is None:
+        shipment.shipped_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"id": shipment.id, "status": shipment.status, "last_event": shipment.last_event,
+            "tracking_status": tracking.get("tracking_status"), "tracking_history": tracking.get("tracking_history", [])[:20]}
+
+
+@app.get("/api/v1/dashboard/advanced-analytics", tags=["Dashboard"])
+def advanced_analytics(membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
+    orders = db.scalars(select(Order).where(Order.workspace_id == membership.workspace_id)).all()
+    paid = [order for order in orders if order.payment_status == "paid" and order.status != "cancelled"]
+    customers = {}
+    for order in paid:
+        key = (order.customer_email or order.customer_name).strip().lower()
+        customers[key] = customers.get(key, 0) + 1
+    refunds = db.scalar(select(func.coalesce(func.sum(RefundRecord.amount), 0)).where(
+        RefundRecord.workspace_id == membership.workspace_id, RefundRecord.status == "succeeded")) or 0
+    revenue = sum((Decimal(order.subtotal) for order in paid), Decimal("0.00"))
+    return {"orders_total": len(orders), "paid_orders": len(paid),
+            "average_order_value": str((revenue / len(paid)).quantize(Decimal("0.01")) if paid else Decimal("0.00")),
+            "gross_paid_revenue": str(revenue.quantize(Decimal("0.01"))),
+            "successful_refunds": str(Decimal(str(refunds)).quantize(Decimal("0.01"))),
+            "repeat_customers": sum(1 for count in customers.values() if count > 1),
+            "customer_count": len(customers)}
+
+
+# Lightweight process-local protection for sensitive public/auth routes. Put a
+# distributed limiter at the edge for multi-replica deployments.
+from collections import defaultdict, deque
+from time import monotonic
+from uuid import uuid4
+from fastapi.responses import JSONResponse
+
+_rate_windows = defaultdict(deque)
+_request_counts = {"total": 0, "limited": 0}
+_RATE_LIMITS = {"/api/v1/auth/login": (10, 60), "/api/v1/auth/register": (5, 3600),
+                "/api/v1/auth/password-reset/request": (5, 3600),
+                "/api/v1/public/stores": (90, 60)}
+
+@app.middleware("http")
+async def operational_middleware(request, call_next):
+    started = monotonic()
+    request_id = request.headers.get("X-Request-ID") or str(uuid4())
+    client_ip = request.client.host if request.client else "unknown"
+    limit = None
+    for prefix, rule in _RATE_LIMITS.items():
+        if request.url.path == prefix or request.url.path.startswith(prefix + "/"):
+            limit = rule
+            break
+    if limit:
+        maximum, window = limit
+        bucket = _rate_windows[(client_ip, request.url.path.split("/")[3:5].__str__())]
+        now = monotonic()
+        while bucket and now - bucket[0] > window:
+            bucket.popleft()
+        if len(bucket) >= maximum:
+            _request_counts["limited"] += 1
+            return JSONResponse(status_code=429, content={"detail": "Too many requests. Please retry later.",
+                "request_id": request_id}, headers={"X-Request-ID": request_id, "Retry-After": str(window)})
+        bucket.append(now)
+    _request_counts["total"] += 1
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Process-Time"] = str(round(monotonic() - started, 4))
+    return response
+
+
+@app.get("/api/v1/operations/metrics", tags=["Operations"])
+def operations_metrics(membership: Membership = Depends(require_manager)):
+    return {"requests_since_process_start": _request_counts["total"],
+            "rate_limited_since_process_start": _request_counts["limited"],
+            "rate_limiter": "process_local",
+            "note": "Use a distributed edge/API-gateway limiter and external monitoring for multi-replica production."}
