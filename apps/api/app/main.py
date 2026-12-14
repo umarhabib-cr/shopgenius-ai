@@ -624,6 +624,7 @@ def list_reviews(
     product_id: int | None = Query(default=None, gt=0),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
+    response: Response = None,
     membership: Membership = Depends(get_current_membership),
     db: Session = Depends(get_db),
 ):
@@ -635,8 +636,8 @@ def list_reviews(
     if product_id is not None:
         query = query.where(Review.product_id == product_id)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
-    response = Response()
-    response.headers["X-Total-Count"] = str(total)
+    if response is not None:
+        response.headers["X-Total-Count"] = str(total)
     rows = db.scalars(query.order_by(Review.created_at.desc(), Review.id.desc()).offset((page - 1) * page_size).limit(page_size)).all()
     # FastAPI serializes the returned ORM rows using the response model.
     return rows
