@@ -743,6 +743,10 @@ async def operational_middleware(request, call_next):
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Process-Time"] = str(round(monotonic() - started, 4))
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     return response
 
 
