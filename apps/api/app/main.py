@@ -1054,6 +1054,7 @@ def upsert_shopify_product(db: Session, workspace_id: int, shop_product: dict) -
             "image_url": image_url,
             "shopify_product_id": product_id,
             "shopify_variant_id": variant_id,
+            "shopify_inventory_item_id": str((variant.get("inventory_item_id") or "")) or None,
         }
         if row:
             for key, value in values.items():
@@ -1172,7 +1173,7 @@ def shopify_callback(request: Request, db: Session = Depends(get_db)):
     db.commit()
     webhooks_registered = True
     webhook_url = f"{APP_URL}/api/v1/integrations/shopify/webhook"
-    for topic in ("products/create", "products/update", "products/delete", "orders/create", "orders/updated", "orders/cancelled", "orders/fulfilled"):
+    for topic in ("products/create", "products/update", "products/delete", "orders/create", "orders/updated", "orders/cancelled", "orders/fulfilled", "inventory_levels/update"):
         try:
             hook_response = httpx.post(f"https://{shop}/admin/api/2026-10/webhooks.json",
                 headers={"X-Shopify-Access-Token": access_token},
@@ -1281,6 +1282,22 @@ async def shopify_products_webhook(request: Request,
             Product.shopify_product_id == product_id).delete(synchronize_session=False)
     elif topic in {"orders/create", "orders/updated", "orders/cancelled", "orders/fulfilled"}:
         upsert_shopify_order(db, connection.workspace_id, payload)
+    elif topic == "inventory_levels/update":
+        inventory_item_id = str(payload.get("inventory_item_id") or "")
+        if inventory_item_id:
+            try:
+                token = shopify_cipher().decrypt(connection.access_token_encrypted.encode()).decode()
+                levels_response = httpx.get(
+                    f"https://{connection.shop_domain}/admin/api/2026-10/inventory_levels.json",
+                    params={"inventory_item_ids": inventory_item_id, "limit": 250},
+                    headers={"X-Shopify-Access-Token": token}, timeout=15.0)
+                levels_response.raise_for_status()
+                available = sum(max(0, int(level.get("available") or 0)) for level in levels_response.json().get("inventory_levels", []))
+                db.query(Product).filter(Product.workspace_id == connection.workspace_id,
+                    Product.shopify_inventory_item_id == inventory_item_id).update(
+                        {Product.stock: available}, synchronize_session=False)
+            except (httpx.HTTPError, ValueError, InvalidToken) as exc:
+                raise HTTPException(status_code=502, detail="Could not refresh Shopify inventory levels.") from exc
     else:
         return {"received": True, "ignored": True}
     db.commit()
