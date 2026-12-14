@@ -1129,7 +1129,7 @@ def shopify_connect(shop: str, membership: Membership = Depends(require_manager)
     db.add(ShopifyOAuthState(workspace_id=membership.workspace_id, user_id=user.id, shop_domain=shop,
         state_hash=hash_secret(raw_state), expires_at=datetime.now(timezone.utc) + timedelta(minutes=10)))
     db.commit()
-    scopes = os.getenv("SHOPIFY_SCOPES", "read_products,read_inventory,read_orders,write_webhooks")
+    scopes = os.getenv("SHOPIFY_SCOPES", "read_products,read_inventory,read_orders,write_webhooks,write_inventory")
     redirect_uri = f"{APP_URL}/api/v1/integrations/shopify/callback"
     authorization_url = f"https://{shop}/admin/oauth/authorize?{urlencode({'client_id': api_key, 'scope': scopes, 'redirect_uri': redirect_uri, 'state': raw_state})}"
     return {"authorization_url": authorization_url, "expires_in_seconds": 600}
