@@ -132,12 +132,7 @@ def upgrade():
     
     
 def downgrade():
-    op.drop_table("refund_records")
-    op.drop_table("shipments")
-    op.drop_table("store_policies")
-    op.drop_table("content_drafts")
-    op.drop_table("support_conversation_messages")
-    op.drop_table("support_conversations")
-    op.drop_table("store_cart_items")
-    op.drop_table("store_carts")
-    op.drop_table("storefront_settings")
+    # The initial metadata baseline may have created these tables before this
+    # revision runs. Avoid deleting user data during downgrade; use a reviewed
+    # backup-and-restore procedure for rollback of this additive schema.
+    pass
