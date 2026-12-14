@@ -83,7 +83,7 @@ pytest -q
 2. Stronger multilingual review sentiment and semantic review summaries.
 3. AI content publishing workflow and saved content history.
 4. Stateful conversational product discovery and comparisons.
-5. Shopify integration, order-aware support, store policy knowledge base and payment-provider checkout.
+5. Shopify integration, shipping-aware support, store policy knowledge base and payment-provider checkout.
 6. Advanced analytics, monitoring, backups, account recovery and production hardening.
 7. Production operations, observability and full staging acceptance.
 
@@ -174,7 +174,7 @@ The initial baseline creates missing tables from the current ORM metadata. It do
 
 ## Current scope and production readiness
 
-This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication and switching, invitations, variants, review ingestion/insights, product discovery, configurable AI copy generation, catalogue-grounded support, manual order management and basic order analytics are implemented. Shopify OAuth/sync, payment-provider checkout, SMTP delivery, password recovery, refresh-token rotation, semantic review intelligence, support conversation history and advanced analytics remain future work. Order records are manually entered; no live payment or external-store sync is implied. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
+This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication and switching, invitations, variants, review ingestion/insights, product discovery, configurable AI copy generation, catalogue-grounded support with email-verified order lookup, manual order management and basic order analytics are implemented. Shopify OAuth/sync, payment-provider checkout, SMTP delivery, password recovery, refresh-token rotation, semantic review intelligence, support conversation history and advanced analytics remain future work. Order records are manually entered; no live payment or external-store sync is implied. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
 
 
 ## Workspace team invitations
@@ -198,3 +198,8 @@ The create endpoint returns the raw invitation token once for secure manual shar
 - Dashboard summary includes total, pending and cancelled orders plus revenue from fulfilled orders only.
 
 These are internal/manual order records. The system does not charge customers, send shipping labels, calculate tax/shipping, or sync Shopify orders.
+
+
+## Order-aware support lookup
+
+The authenticated workspace support endpoint `POST /api/v1/support/ask` can answer catalogue questions and retrieve an order only when both the order number and the customer's email match a record in the selected workspace. The response is limited to the order status, saved line items and recorded subtotal. It does not reveal orders across workspaces and does not claim payment, fulfilment-carrier or shipping events that are not integrated. This endpoint is intended for an authenticated store dashboard/support operator, not as a public unauthenticated customer API.
