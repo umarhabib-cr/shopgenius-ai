@@ -854,3 +854,11 @@ def test_shopify_inventory_webhook_updates_available_stock_across_locations(clie
     assert response.status_code == 200
     refreshed = client.get(f"/api/v1/products/{product['id']}", headers=headers)
     assert refreshed.json()["stock"] == 8
+
+
+def test_logout_revokes_refresh_session_and_clears_cookie(client):
+    register(client, "logout@example.com", "Logout Workspace")
+    assert client.cookies.get("shopgenius_refresh")
+    response = client.post("/api/v1/auth/logout")
+    assert response.status_code == 204
+    assert client.post("/api/v1/auth/refresh").status_code == 401
