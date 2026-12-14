@@ -26,6 +26,10 @@ const modules = [
 
 export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [token, setToken] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authMode, setAuthMode] = useState<"register" | "login">("register");
+  const [authForm, setAuthForm] = useState({ email: "", password: "", full_name: "", workspace_name: "" });
   const [summary, setSummary] = useState<Summary>({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -35,13 +39,16 @@ export default function Home() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState({ name: "", sku: "", category: "General", price: "", stock: "0", description: "" });
 
+  useEffect(() => { const saved = window.localStorage.getItem("shopgenius_access_token"); if (saved) setToken(saved); setAuthReady(true); }, []);
+
   const loadData = useCallback(async () => {
+    if (!token) { setLoading(false); return; }
     setLoading(true);
     setError("");
     try {
       const [productResponse, summaryResponse] = await Promise.all([
-        fetch(`${API_URL}/api/v1/products?search=${encodeURIComponent(search)}`, { cache: "no-store" }),
-        fetch(`${API_URL}/api/v1/dashboard/summary`, { cache: "no-store" }),
+        fetch(`${API_URL}/api/v1/products?search=${encodeURIComponent(search)}`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_URL}/api/v1/dashboard/summary`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } }),
       ]);
       if (!productResponse.ok || !summaryResponse.ok) throw new Error("Could not load store data. Check that the API is running.");
       setProducts(await productResponse.json());
@@ -51,9 +58,21 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  }, [search]);
+  }, [search, token]);
 
-  useEffect(() => { void loadData(); }, [loadData]);
+  useEffect(() => { if (authReady && token) void loadData(); }, [authReady, token, loadData]);
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/auth/${authMode}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(authMode === "register" ? authForm : { email: authForm.email, password: authForm.password }) });
+      const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Authentication failed.");
+      window.localStorage.setItem("shopgenius_access_token", body.access_token); setToken(body.access_token);
+    } catch (err) { setError(err instanceof Error ? err.message : "Authentication failed."); }
+    finally { setSaving(false); }
+  }
+
+  function signOut() { window.localStorage.removeItem("shopgenius_access_token"); setToken(null); setProducts([]); setSummary({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0 }); }
 
   function beginEdit(product: Product) {
     setEditingId(product.id);
@@ -68,7 +87,7 @@ export default function Home() {
     try {
       const response = await fetch(editingId ? `${API_URL}/api/v1/products/${editingId}` : `${API_URL}/api/v1/products`, {
         method: editingId ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ ...form, price: Number(form.price), stock: Number(form.stock) }),
       });
       if (!response.ok) {
@@ -89,7 +108,7 @@ export default function Home() {
   async function removeProduct(id: number) {
     if (!window.confirm("Delete this product from your catalogue?")) return;
     try {
-      const response = await fetch(`${API_URL}/api/v1/products/${id}`, { method: "DELETE" });
+      const response = await fetch(`${API_URL}/api/v1/products/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
       if (!response.ok) throw new Error("Unable to delete product.");
       await loadData();
     } catch (err) {
@@ -98,10 +117,12 @@ export default function Home() {
   }
 
   const currency = useMemo(() => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }), []);
+  if (!authReady) return <main className="grid min-h-screen place-items-center text-sm text-[var(--muted)]">Loading ShopGenius AI...</main>;
+  if (!token) return <main className="grid min-h-screen place-items-center px-5 py-12"><section className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-7"><div className="mb-8 flex items-center gap-3"><div className="grid size-10 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-raised)]"><Sparkles size={19} /></div><div><p className="font-semibold tracking-wide">SHOPGENIUS <span className="text-[var(--muted)]">AI</span></p><p className="text-xs text-[var(--muted)]">COMMERCE INTELLIGENCE</p></div></div><p className="text-xs tracking-[.2em] text-[var(--muted)]">YOUR STORE WORKSPACE</p><h1 className="mt-3 text-3xl font-semibold">{authMode === "register" ? "Create your account." : "Welcome back."}</h1><p className="mt-2 text-sm text-[var(--muted)]">{authMode === "register" ? "Start managing your store with ShopGenius AI." : "Sign in to continue to your workspace."}</p><form onSubmit={submitAuth} className="mt-7 grid gap-3">{authMode === "register" && <><input required minLength={2} placeholder="Full name" value={authForm.full_name} onChange={e => setAuthForm({ ...authForm, full_name: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-3 text-sm" /><input required minLength={2} placeholder="Store / workspace name" value={authForm.workspace_name} onChange={e => setAuthForm({ ...authForm, workspace_name: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-3 text-sm" /></>}<input required type="email" placeholder="Email address" value={authForm.email} onChange={e => setAuthForm({ ...authForm, email: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-3 text-sm" /><input required minLength={authMode === "register" ? 10 : 1} type="password" placeholder={authMode === "register" ? "Password (at least 10 characters)" : "Password"} value={authForm.password} onChange={e => setAuthForm({ ...authForm, password: e.target.value })} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-3 text-sm" />{error && <p role="alert" className="rounded-lg border border-red-900/60 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}<button disabled={saving} className="mt-2 rounded-lg bg-[var(--foreground)] px-4 py-3 text-sm font-semibold text-black disabled:opacity-60">{saving ? "Please wait..." : authMode === "register" ? "Create account" : "Sign in"}</button></form><p className="mt-6 text-center text-sm text-[var(--muted)]">{authMode === "register" ? "Already have an account?" : "New to ShopGenius AI?"} <button onClick={() => { setError(""); setAuthMode(authMode === "register" ? "login" : "register"); }} className="font-medium text-[var(--foreground)] underline underline-offset-4">{authMode === "register" ? "Sign in" : "Create an account"}</button></p></section></main>;
   return <main className="min-h-screen px-5 py-7 md:px-10">
     <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-[var(--border)] pb-5">
       <a href="#" className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-raised)]"><Sparkles size={19} /></div><div><p className="font-semibold tracking-wide">SHOPGENIUS <span className="text-[var(--muted)]">AI</span></p><p className="text-xs text-[var(--muted)]">COMMERCE INTELLIGENCE</p></div></a>
-      <div className="flex items-center gap-3"><span className="hidden text-xs text-[var(--muted)] sm:inline">STORE WORKSPACE</span><span className="size-2 rounded-full bg-emerald-400" /></div>
+      <div className="flex items-center gap-3"><span className="hidden text-xs text-[var(--muted)] sm:inline">STORE WORKSPACE</span><span className="size-2 rounded-full bg-emerald-400" /><button onClick={signOut} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Sign out</button></div>
     </header>
 
     <section className="mx-auto max-w-7xl py-10">
