@@ -306,6 +306,19 @@ export default function Home() {
     } catch (err) { setShopifyError(err instanceof Error ? err.message : "Could not start Shopify connection."); setShopifyBusy(false); }
   }
 
+  async function disconnectShopify() {
+    if (!window.confirm("Disconnect this Shopify store? Imported products and orders will remain in this workspace.")) return;
+    setShopifyBusy(true); setShopifyError("");
+    try {
+      const response = await apiFetch(`${API_URL}/api/v1/integrations/shopify`, { method: "DELETE", headers: requestHeaders() });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || "Could not disconnect Shopify.");
+      setShopifyStatus(current => current ? { ...current, connected: false, shop_domain: null, last_synced_at: null } : current);
+      setShopifyError(body.message);
+    } catch (err) { setShopifyError(err instanceof Error ? err.message : "Could not disconnect Shopify."); }
+    finally { setShopifyBusy(false); }
+  }
+
   async function syncShopify() {
     setShopifyBusy(true); setShopifyError("");
     try {
@@ -585,7 +598,7 @@ export default function Home() {
 
     <section className="mx-auto max-w-7xl border-t border-[var(--border)] py-12">
       <div className="mb-5"><p className="text-xs tracking-[.2em] text-[var(--muted)]">STORE INTEGRATION</p><h2 className="mt-2 text-2xl font-semibold">Shopify connection</h2><p className="mt-2 text-sm text-[var(--muted)]">Connect a Shopify store using OAuth, then sync its products and variants into this workspace.</p></div>
-      {shopifyStatus?.connected ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><div><p className="text-sm font-semibold">{shopifyStatus.shop_domain}</p><p className="mt-1 text-xs text-[var(--muted)]">Connected · Last sync: {shopifyStatus.last_synced_at ? new Date(shopifyStatus.last_synced_at).toLocaleString() : "Never"}</p></div><button type="button" disabled={shopifyBusy} onClick={() => void syncShopify()} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{shopifyBusy ? "Syncing..." : "Sync catalogue"}</button></div> : <form onSubmit={connectShopify} className="flex flex-wrap gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><input required pattern="[A-Za-z0-9][A-Za-z0-9-]*\.myshopify\.com" placeholder="your-store.myshopify.com" value={shopDomain} onChange={e => setShopDomain(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><button disabled={shopifyBusy || !shopifyStatus?.configured} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{shopifyBusy ? "Connecting..." : "Connect Shopify"}</button></form>}
+      {shopifyStatus?.connected ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><div><p className="text-sm font-semibold">{shopifyStatus.shop_domain}</p><p className="mt-1 text-xs text-[var(--muted)]">Connected · Last sync: {shopifyStatus.last_synced_at ? new Date(shopifyStatus.last_synced_at).toLocaleString() : "Never"}</p></div><div className="flex gap-2"><button type="button" disabled={shopifyBusy} onClick={() => void syncShopify()} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{shopifyBusy ? "Syncing..." : "Sync products + orders"}</button><button type="button" disabled={shopifyBusy} onClick={() => void disconnectShopify()} className="rounded-lg border border-[var(--border)] px-3 py-2.5 text-xs">Disconnect</button></div></div> : <form onSubmit={connectShopify} className="flex flex-wrap gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><input required pattern="[A-Za-z0-9][A-Za-z0-9-]*\.myshopify\.com" placeholder="your-store.myshopify.com" value={shopDomain} onChange={e => setShopDomain(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" /><button disabled={shopifyBusy || !shopifyStatus?.configured} className="rounded-lg bg-[var(--foreground)] px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50">{shopifyBusy ? "Connecting..." : "Connect Shopify"}</button></form>}
       {shopifyError && <p role="status" className="mt-3 text-xs text-[var(--muted)]">{shopifyError}</p>}
       {shopifyStatus && !shopifyStatus.configured && <p className="mt-3 text-xs text-[var(--muted)]">Add SHOPIFY_API_KEY, SHOPIFY_API_SECRET and a public HTTPS APP_URL to enable OAuth.</p>}
     </section>
