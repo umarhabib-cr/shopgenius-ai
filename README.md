@@ -82,13 +82,13 @@ pytest -q
 
 ## Roadmap
 
-1. Refresh-token rotation, password recovery, email verification and a complete data-preserving upgrade path for older installations.
+1. Complete provider credential setup and end-to-end staging acceptance for SMTP, Shopify and Stripe.
 2. Stronger multilingual review sentiment and semantic review summaries.
 3. AI content publishing workflow and saved content history.
 4. Stateful conversational product discovery and comparisons.
-5. Shopify integration, shipping-aware support, store policy knowledge base and payment-provider checkout.
-6. Advanced analytics, monitoring, backups, account recovery and production hardening.
-7. Production operations, observability and full staging acceptance.
+5. Shipping carrier integration, store policy knowledge base, refunds and inventory write-back.
+6. Advanced analytics, monitoring, automated backups and production hardening.
+7. Production operations, observability, rate limiting and full staging acceptance.
 
 
 
@@ -117,7 +117,7 @@ To switch the active workspace, send its ID in the `X-Workspace-ID` header on wo
 
 Send the token as `Authorization: Bearer <access_token>` for product and dashboard requests. Passwords are hashed with Argon2. New users receive the `owner` role in their newly created workspace. Product records and summary queries are scoped to that workspace.
 
-Before deployment, set `APP_ENV=production`, a long random `JWT_SECRET_KEY` (at least 32 characters), configure `CORS_ORIGINS` to exact trusted frontend origin(s), and serve the app over HTTPS. The API refuses to start in production mode with the development secret or localhost/wildcard CORS configuration. Use `/health/ready` for database-aware readiness checks. Access tokens currently expire after the configured `ACCESS_TOKEN_MINUTES`. Refresh-token rotation, password reset and email verification are not implemented yet. Team invitations are available through single-use tokens that must be shared securely; SMTP delivery is not configured.
+Before deployment, set `APP_ENV=production`, a long random `JWT_SECRET_KEY` (at least 32 characters), configure `CORS_ORIGINS` to exact trusted frontend origin(s), and serve the app over HTTPS. The API refuses to start in production mode with the development secret or localhost/wildcard CORS configuration. Use `/health/ready` for database-aware readiness checks. Access tokens default to 15 minutes; refresh tokens rotate through Secure HttpOnly cookies. Production email verification is enforced by default and requires working SMTP configuration. Team invitations are implemented with single-use tokens and dashboard controls; SMTP-based invitation delivery is not yet implemented.
 
 **Database upgrade warning:** the initial Alembic baseline creates missing tables from the current ORM metadata but does not transform arbitrary legacy columns or recover incompatible historical data. Back up any existing database before upgrading and review its schema first; a tailored data-preserving migration may be required for older installations.
 
@@ -163,7 +163,7 @@ GEMINI_API_KEY=your-key
 GEMINI_MODEL=gemini-2.0-flash
 ```
 
-Never commit real keys. The content generator only uses stored catalogue facts and explicitly avoids inventing missing specifications. Review generated text before publishing. The support assistant is limited to catalogue facts; order status, shipping, refunds and store policies are not connected.
+Never commit real keys. The content generator only uses stored catalogue facts and explicitly avoids inventing missing specifications. Review generated text before publishing. The support assistant is grounded in catalogue facts and can look up an order after matching its order number and customer email in the active workspace. Shipping events, refunds and store policies are not connected.
 
 ## Database migrations
 
@@ -177,7 +177,7 @@ The initial baseline creates missing tables from the current ORM metadata. It do
 
 ## Current scope and production readiness
 
-This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication and switching, invitations, variants, review ingestion/insights, product discovery, configurable AI copy generation, catalogue-grounded support with email-verified order lookup, manual order management and basic order analytics are implemented. Shopify OAuth/sync, payment-provider checkout, SMTP delivery, password recovery, refresh-token rotation, semantic review intelligence, support conversation history and advanced analytics remain future work. Order records are manually entered; no live payment or external-store sync is implied. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
+This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication and switching, invitations, variants, review ingestion/insights, deterministic product discovery, configurable AI copy generation, catalogue-grounded support with verified order lookup, manual order management and basic paid-sales analytics are implemented. Account refresh rotation, password reset, email verification, Shopify OAuth/product/order sync, Stripe Checkout and payment webhooks are implemented behind provider configuration. They are not live until valid SMTP, Shopify and Stripe credentials are supplied and staging verification is completed. Semantic review intelligence, stateful support conversations, shipping carrier integration, refunds, Shopify inventory write-back, advanced analytics, observability and automated backups remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
 
 
 ## Workspace team invitations
@@ -188,7 +188,7 @@ Workspace owners and admins can manage invitations:
 - `POST /api/v1/workspaces/invitations/accept` accepts a token for the authenticated account only when its email matches the invitation.
 - `DELETE /api/v1/workspaces/invitations/{id}` revokes an invitation.
 
-The create endpoint returns the raw invitation token once for secure manual sharing. Tokens are stored as SHA-256 hashes. SMTP/email delivery and an in-app invite acceptance screen are not yet configured; do not send invitation tokens through public channels.
+The create endpoint returns the raw invitation token once for secure manual sharing. Tokens are stored as SHA-256 hashes. The dashboard includes create, copy, list, accept and revoke controls. SMTP invitation delivery is not configured; do not send invitation tokens through public channels.
 
 
 ## Manual order management
@@ -200,7 +200,7 @@ The create endpoint returns the raw invitation token once for secure manual shar
 - Order items preserve product name, SKU and unit-price snapshots if the catalogue changes later.
 - Dashboard summary includes total, pending and cancelled orders plus revenue from fulfilled orders only.
 
-These are internal/manual order records. The system does not charge customers, send shipping labels, calculate tax/shipping, or sync Shopify orders.
+Orders can be entered manually or imported from Shopify. Shopify imports do not double-reserve inventory. Manual orders can use the Stripe Checkout session flow when configured. The system does not send shipping labels, calculate tax/shipping or provide refunds.
 
 
 ## Order-aware support lookup
@@ -223,7 +223,7 @@ The authenticated workspace support endpoint `POST /api/v1/support/ask` can answ
 
 - `POST /api/v1/orders/{order_id}/checkout` creates a hosted Stripe Checkout session for an existing pending order. The order is workspace-scoped and owner/admin protected.
 - `POST /api/v1/payments/stripe/webhook` verifies Stripe's timestamped HMAC signature, matches the checkout session and workspace metadata, checks amount and currency, and records paid/expired states. A paid order cannot be cancelled without a verified refund flow.
-- Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STORE_CURRENCY`, `PAYMENT_SUCCESS_URL` and `PAYMENT_CANCEL_URL`. Configure the Stripe webhook endpoint to the API URL above and subscribe to `checkout.session.completed` and `checkout.session.expired`.
+- Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STORE_CURRENCY`, `PAYMENT_SUCCESS_URL` and `PAYMENT_CANCEL_URL`. Configure the Stripe webhook endpoint to the API URL above and subscribe to `checkout.session.completed`, `checkout.session.expired` and `checkout.session.async_payment_failed`.
 - Stripe keys are never returned to the browser. The frontend redirects to Stripe-hosted checkout. No live transaction can be exercised until valid merchant credentials and webhook configuration are supplied.
 
 
