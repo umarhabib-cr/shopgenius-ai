@@ -27,7 +27,7 @@ from sqlalchemy import create_engine, func, select, text
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import AccountActionToken, Base, Membership, Order, OrderItem, Product, ProductVariant, RefreshSession, Review, ShopifyConnection, ShopifyOAuthState, User, Workspace, WorkspaceInvitation
+from .models import AccountActionToken, Base, Membership, Order, OrderItem, Product, ProductVariant, RefreshSession, RefundRecord, Review, ShopifyConnection, ShopifyOAuthState, User, Workspace, WorkspaceInvitation
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./shopgenius.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -1410,6 +1410,18 @@ async def stripe_payment_webhook(request: Request, stripe_signature: str | None 
                 order.payment_status = "failed"
                 order.stripe_session_id = None
                 order.stripe_checkout_url = None
+            db.commit()
+    if event_type == "refund.updated":
+        refund_id = session_data.get("id")
+        record = db.scalar(select(RefundRecord).where(RefundRecord.stripe_refund_id == refund_id)) if refund_id else None
+        if record:
+            record.status = str(session_data.get("status") or record.status)
+            order = db.scalar(select(Order).where(Order.id == record.order_id, Order.workspace_id == record.workspace_id))
+            if order and record.status == "succeeded":
+                successful_total = db.scalar(select(func.coalesce(func.sum(RefundRecord.amount), 0)).where(
+                    RefundRecord.order_id == order.id, RefundRecord.status == "succeeded"))
+                if Decimal(str(successful_total or 0)) >= Decimal(order.subtotal):
+                    order.payment_status = "refunded"
             db.commit()
     return {"received": True}
 
