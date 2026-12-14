@@ -126,6 +126,13 @@ export default function Home() {
     return request();
   };
 
+  useEffect(() => {
+    setSupportHistory([]);
+    setSupportAnswer(null);
+    setComparison([]);
+    setCompareIds([]);
+  }, [selectedWorkspaceId]);
+
   const requestHeaders = (extra: Record<string, string> = {}) => ({ ...extra, Authorization: `Bearer ${token}`, ...(selectedWorkspaceId ? { "X-Workspace-ID": selectedWorkspaceId } : {}) });
 
   useEffect(() => {
