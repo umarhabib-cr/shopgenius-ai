@@ -712,7 +712,7 @@ def test_shopify_connect_requires_credentials_and_valid_shop_domain(client, monk
     assert missing.status_code == 503
     monkeypatch.setenv("SHOPIFY_API_KEY", "test-key")
     monkeypatch.setenv("SHOPIFY_API_SECRET", "test-secret")
-    monkeypatch.setenv("APP_URL", "https://api.example.com")
+    monkeypatch.setattr(main, "APP_URL", "https://api.example.com")
     invalid = client.get("/api/v1/integrations/shopify/connect?shop=not-a-shop.example", headers=headers)
     assert invalid.status_code == 422
     valid = client.get("/api/v1/integrations/shopify/connect?shop=demo-store.myshopify.com", headers=headers)
