@@ -10,6 +10,7 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - Protected API endpoints with owner/admin write authorization.
 - Product catalogue API: create, list, search, retrieve, update and delete products, including workspace-scoped product variants.
 - Inventory summary: product count, total units, stock value and low-stock count.
+- Review intelligence API: manual review ingestion, CSV import with row validation and duplicate detection, workspace-safe review filtering, rating and sentiment summaries, and recurring positive/negative terms.
 - Connected dashboard: live API-backed catalogue, product creation, editing, search, category filters, pagination, image uploads and CSV import/export.
 - PostgreSQL persistence through SQLAlchemy.
 - Docker Compose foundation for the web app, API and database.
@@ -113,3 +114,13 @@ Before deployment, set a long, random `JWT_SECRET_KEY`, configure `CORS_ORIGINS`
 ## Security notes
 
 Never commit real API keys, passwords, tokens, customer data or production exports. Use strong secrets, HTTPS, least-privilege credentials and tenant-scoped authorization before exposing this service publicly. The current build is a development foundation, not a production-hardened multi-tenant SaaS.
+
+
+## Review intelligence API
+
+- `POST /api/v1/reviews` — add a review, optionally linked to a product in the current workspace.
+- `POST /api/v1/reviews/import.csv` — import UTF-8 CSV (up to 2 MB). Required columns: `rating,body`; optional columns: `external_id,reviewer_name,title,source,product_sku`.
+- `GET /api/v1/reviews` — list reviews with optional `sentiment`, `rating`, `product_id`, `page` and `page_size` filters. Total results are returned in `X-Total-Count`.
+- `GET /api/v1/reviews/insights` — workspace-level review count, average rating, sentiment distribution and frequently mentioned positive/negative terms. Pass `product_id` for a product-specific report.
+
+Sentiment currently uses a transparent, deterministic keyword-and-rating baseline; it is not an LLM classification model. The theme list counts individual terms, not semantic topics. AI-assisted summaries and stronger multilingual sentiment analysis are planned as a later layer.
