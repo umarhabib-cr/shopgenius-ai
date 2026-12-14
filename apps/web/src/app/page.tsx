@@ -428,6 +428,18 @@ export default function Home() {
     finally { setSaving(false); }
   }
 
+
+  async function requestEmailVerification() {
+    setError(""); setAuthNotice("");
+    try {
+      const response = await apiFetch(`${API_URL}/api/v1/auth/email-verification/request`, { method: "POST", headers: requestHeaders() });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || "Could not send verification email.");
+      if (body.development_token) setVerifyToken(body.development_token);
+      setAuthNotice(body.development_token ? "Development verification token: " + body.development_token : body.message);
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not send verification email."); }
+  }
+
   function signOut() { void apiFetch(`${API_URL}/api/v1/auth/logout`, { method: "POST", credentials: "include" }); window.localStorage.removeItem("shopgenius_access_token"); window.localStorage.removeItem("shopgenius_workspace_id"); setWorkspaces([]); setSelectedWorkspaceId(""); setToken(null); setProducts([]); setSummary({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0, total_orders: 0, pending_orders: 0, cancelled_orders: 0, fulfilled_revenue: "0", paid_orders: 0, paid_revenue: "0" }); }
 
   function beginEdit(product: Product) {
@@ -496,8 +508,9 @@ export default function Home() {
   return <main className="min-h-screen px-5 py-7 md:px-10">
     <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-[var(--border)] pb-5">
       <a href="#" className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-raised)]"><Sparkles size={19} /></div><div><p className="font-semibold tracking-wide">SHOPGENIUS <span className="text-[var(--muted)]">AI</span></p><p className="text-xs text-[var(--muted)]">COMMERCE INTELLIGENCE</p></div></a>
-      <div className="flex items-center gap-3"><span className="hidden text-xs text-[var(--muted)] sm:inline">STORE WORKSPACE</span><span className="size-2 rounded-full bg-emerald-400" /><button onClick={signOut} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Sign out</button></div>
+      <div className="flex items-center gap-3"><span className="hidden text-xs text-[var(--muted)] sm:inline">STORE WORKSPACE</span><button onClick={() => void requestEmailVerification()} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Verify email</button><span className="size-2 rounded-full bg-emerald-400" /><button onClick={signOut} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">Sign out</button></div>
     </header>
+    {authNotice && <p role="status" className="mx-auto mt-4 max-w-7xl break-all rounded-lg border border-[var(--border)] p-3 text-xs text-[var(--muted)]">{authNotice}</p>}
 
     <section className="mx-auto max-w-7xl py-10">
       <div className="flex flex-wrap items-end justify-between gap-5"><div><p className="text-xs font-semibold tracking-[.22em] text-[var(--muted)]">OVERVIEW</p><h1 className="mt-3 text-3xl font-semibold tracking-tight md:text-4xl">Your store, at a glance.</h1><p className="mt-2 text-sm text-[var(--muted)]">Manage your catalogue and keep an eye on inventory.</p></div><a href="http://localhost:8000/docs" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm text-[var(--accent)]">API docs <ArrowUpRight size={15} /></a></div>
