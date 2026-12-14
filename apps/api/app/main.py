@@ -251,6 +251,8 @@ class OrderRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     order_number: str
+    source: str
+    external_order_id: str | None
     customer_name: str
     customer_email: EmailStr | None
     status: str
@@ -1038,6 +1040,49 @@ def upsert_shopify_product(db: Session, workspace_id: int, shop_product: dict) -
     return count
 
 
+def upsert_shopify_order(db: Session, workspace_id: int, shop_order: dict) -> Order:
+    external_id = str(shop_order.get("id", ""))
+    if not external_id:
+        raise ValueError("Shopify order ID is required.")
+    existing = db.scalar(select(Order).where(Order.workspace_id == workspace_id, Order.external_order_id == external_id))
+    financial_status = str(shop_order.get("financial_status") or "").lower()
+    fulfillment_status = str(shop_order.get("fulfillment_status") or "").lower()
+    is_cancelled = bool(shop_order.get("cancelled_at"))
+    payment_status = "paid" if financial_status == "paid" else "unpaid"
+    order_status = "cancelled" if is_cancelled else "fulfilled" if fulfillment_status == "fulfilled" else "pending"
+    customer = shop_order.get("customer") or {}
+    customer_name = " ".join(filter(None, [customer.get("first_name"), customer.get("last_name")])) or "Shopify customer"
+    customer_email = shop_order.get("email") or customer.get("email")
+    if existing:
+        existing.status = order_status
+        existing.payment_status = payment_status
+        if payment_status == "paid" and not existing.paid_at:
+            existing.paid_at = datetime.now(timezone.utc)
+        return existing
+    lines = []
+    subtotal = Decimal(str(shop_order.get("current_subtotal_price") or shop_order.get("subtotal_price") or shop_order.get("total_price") or "0")).quantize(Decimal("0.01"))
+    for line in shop_order.get("line_items") or []:
+        quantity = max(1, int(line.get("quantity") or 1))
+        variant_id = str(line.get("variant_id") or "")
+        product = db.scalar(select(Product).where(Product.workspace_id == workspace_id,
+            Product.shopify_variant_id == variant_id)) if variant_id else None
+        unit_price = Decimal(str(line.get("price") or "0")).quantize(Decimal("0.01"))
+        lines.append(OrderItem(product_id=product.id if product else None,
+            product_name=str(line.get("title") or "Shopify item")[:160],
+            sku=str(line.get("sku") or (product.sku if product else "SHOPIFY"))[:80],
+            quantity=quantity, unit_price=unit_price,
+            line_total=(unit_price * quantity).quantize(Decimal("0.01"))))
+    imported = Order(workspace_id=workspace_id, order_number=f"SH-{external_id}"[:40],
+        source="shopify", external_order_id=external_id, customer_name=customer_name[:160],
+        customer_email=str(customer_email).lower() if customer_email else None,
+        status=order_status, payment_status=payment_status,
+        paid_at=datetime.now(timezone.utc) if payment_status == "paid" else None,
+        subtotal=subtotal, notes=f"Imported from Shopify order {shop_order.get('name') or external_id}.",
+        items=lines)
+    db.add(imported)
+    return imported
+
+
 @app.get("/api/v1/integrations/shopify/status", tags=["Integrations"])
 def shopify_status(membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
     connection = db.scalar(select(ShopifyConnection).where(ShopifyConnection.workspace_id == membership.workspace_id))
@@ -1059,7 +1104,7 @@ def shopify_connect(shop: str, membership: Membership = Depends(require_manager)
     db.add(ShopifyOAuthState(workspace_id=membership.workspace_id, user_id=user.id, shop_domain=shop,
         state_hash=hash_secret(raw_state), expires_at=datetime.now(timezone.utc) + timedelta(minutes=10)))
     db.commit()
-    scopes = os.getenv("SHOPIFY_SCOPES", "read_products,read_inventory,write_webhooks")
+    scopes = os.getenv("SHOPIFY_SCOPES", "read_products,read_inventory,read_orders,write_webhooks")
     redirect_uri = f"{APP_URL}/api/v1/integrations/shopify/callback"
     authorization_url = f"https://{shop}/admin/oauth/authorize?{urlencode({'client_id': api_key, 'scope': scopes, 'redirect_uri': redirect_uri, 'state': raw_state})}"
     return {"authorization_url": authorization_url, "expires_in_seconds": 600}
@@ -1103,7 +1148,7 @@ def shopify_callback(request: Request, db: Session = Depends(get_db)):
     db.commit()
     webhooks_registered = True
     webhook_url = f"{APP_URL}/api/v1/integrations/shopify/webhook"
-    for topic in ("products/create", "products/update", "products/delete"):
+    for topic in ("products/create", "products/update", "products/delete", "orders/create", "orders/updated", "orders/cancelled", "orders/fulfilled"):
         try:
             hook_response = httpx.post(f"https://{shop}/admin/api/2026-10/webhooks.json",
                 headers={"X-Shopify-Access-Token": access_token},
@@ -1146,6 +1191,44 @@ def sync_shopify_catalogue(membership: Membership = Depends(require_manager), db
     return {"synced_variants": synced, "shop_domain": connection.shop_domain, "last_synced_at": connection.last_synced_at}
 
 
+@app.post("/api/v1/integrations/shopify/sync-orders", tags=["Integrations"])
+def sync_shopify_orders(membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
+    connection = db.scalar(select(ShopifyConnection).where(ShopifyConnection.workspace_id == membership.workspace_id))
+    if not connection:
+        raise HTTPException(status_code=409, detail="Connect a Shopify store first.")
+    try:
+        access_token = shopify_cipher().decrypt(connection.access_token_encrypted.encode()).decode()
+    except InvalidToken as exc:
+        raise HTTPException(status_code=500, detail="Stored Shopify credentials cannot be decrypted. Reconnect the store.") from exc
+    url = f"https://{connection.shop_domain}/admin/api/2026-10/orders.json?status=any&limit=250"
+    synced = 0
+    try:
+        for _ in range(10):
+            response = httpx.get(url, headers={"X-Shopify-Access-Token": access_token}, timeout=30.0)
+            response.raise_for_status()
+            for item in response.json().get("orders", []):
+                upsert_shopify_order(db, membership.workspace_id, item)
+                synced += 1
+            next_url = response.links.get("next", {}).get("url")
+            if not next_url:
+                break
+            url = next_url
+        db.commit()
+    except (httpx.HTTPError, ValueError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=502, detail="Shopify order sync failed. Check read_orders scope and store access.") from exc
+    return {"synced_orders": synced, "shop_domain": connection.shop_domain}
+
+
+@app.delete("/api/v1/integrations/shopify", tags=["Integrations"])
+def disconnect_shopify(membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
+    connection = db.scalar(select(ShopifyConnection).where(ShopifyConnection.workspace_id == membership.workspace_id))
+    if connection:
+        db.delete(connection)
+        db.commit()
+    return {"connected": False, "message": "Shopify store disconnected. Imported catalogue and order records are retained."}
+
+
 @app.post("/api/v1/integrations/shopify/webhook", tags=["Integrations"])
 async def shopify_products_webhook(request: Request,
     signature: str | None = Header(default=None, alias="X-Shopify-Hmac-Sha256"),
@@ -1172,6 +1255,8 @@ async def shopify_products_webhook(request: Request,
         product_id = str(payload.get("id", ""))
         db.query(Product).filter(Product.workspace_id == connection.workspace_id,
             Product.shopify_product_id == product_id).delete(synchronize_session=False)
+    elif topic in {"orders/create", "orders/updated", "orders/cancelled", "orders/fulfilled"}:
+        upsert_shopify_order(db, connection.workspace_id, payload)
     else:
         return {"received": True, "ignored": True}
     db.commit()
