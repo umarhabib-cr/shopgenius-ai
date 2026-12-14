@@ -228,7 +228,7 @@ export default function Home() {
   async function findRecommendations(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setAssistantLoading(true); setAssistantError("");
     try {
-      const response = await apiFetch(`${API_URL}/api/v1/assistant/recommendations`, {
+      const response = await apiFetch(`${API_URL}/api/v1/assistant/ai-recommendations`, {
         method: "POST",
         headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ query: assistantQuery, category: assistantCategory || null, max_price: assistantBudget ? Number(assistantBudget) : null, limit: 6 }),
