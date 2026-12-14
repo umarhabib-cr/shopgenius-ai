@@ -9,7 +9,8 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - Tenant-scoped product catalogue and inventory summaries; users cannot read or modify another workspace's products.
 - Protected API endpoints with owner/admin write authorization.
 - Product catalogue API: create, list, search, retrieve, update and delete products, including workspace-scoped product variants.
-- Inventory summary: product count, total units, stock value and low-stock count.
+- Inventory and sales summary: product count, total units, stock value, low-stock count, order counts and fulfilled-order revenue.
+- Order management: workspace-scoped manual orders, immutable item/price snapshots, stock reservation, fulfilment and cancellation with stock restoration.
 - Review intelligence API: manual review ingestion, CSV import with row validation and duplicate detection, workspace-safe review filtering, rating and sentiment summaries, and recurring positive/negative terms.
 - Shopping assistant: workspace-scoped product recommendations plus catalogue-grounded support answers with strict limits on unsupported order and policy claims.
 - AI Content Studio: configurable OpenAI/Gemini product copy generation for descriptions, SEO titles, meta descriptions and feature bullets; generated copy is returned for review and is not auto-published.
@@ -82,8 +83,8 @@ pytest -q
 2. Stronger multilingual review sentiment and semantic review summaries.
 3. AI content publishing workflow and saved content history.
 4. Stateful conversational product discovery and comparisons.
-5. Shopify integration, order-aware support and store policy knowledge base.
-6. Payments, advanced analytics, monitoring, backups and production hardening.
+5. Shopify integration, order-aware support, store policy knowledge base and payment-provider checkout.
+6. Advanced analytics, monitoring, backups, account recovery and production hardening.
 7. Production operations, observability and full staging acceptance.
 
 
@@ -113,7 +114,7 @@ To switch the active workspace, send its ID in the `X-Workspace-ID` header on wo
 
 Send the token as `Authorization: Bearer <access_token>` for product and dashboard requests. Passwords are hashed with Argon2. New users receive the `owner` role in their newly created workspace. Product records and summary queries are scoped to that workspace.
 
-Before deployment, set `APP_ENV=production`, a long random `JWT_SECRET_KEY` (at least 32 characters), configure `CORS_ORIGINS` to exact trusted frontend origin(s), and serve the app over HTTPS. The API refuses to start in production mode with the development secret or localhost/wildcard CORS configuration. Use `/health/ready` for database-aware readiness checks. Access tokens currently expire after the configured `ACCESS_TOKEN_MINUTES`; refresh-token rotation, password reset, email verification, team invitations and workspace switching are not implemented yet.
+Before deployment, set `APP_ENV=production`, a long random `JWT_SECRET_KEY` (at least 32 characters), configure `CORS_ORIGINS` to exact trusted frontend origin(s), and serve the app over HTTPS. The API refuses to start in production mode with the development secret or localhost/wildcard CORS configuration. Use `/health/ready` for database-aware readiness checks. Access tokens currently expire after the configured `ACCESS_TOKEN_MINUTES`. Refresh-token rotation, password reset and email verification are not implemented yet. Team invitations are available through single-use tokens that must be shared securely; SMTP delivery is not configured.
 
 **Database upgrade warning:** the initial Alembic baseline creates missing tables from the current ORM metadata but does not transform arbitrary legacy columns or recover incompatible historical data. Back up any existing database before upgrading and review its schema first; a tailored data-preserving migration may be required for older installations.
 
@@ -173,7 +174,7 @@ The initial baseline creates missing tables from the current ORM metadata. It do
 
 ## Current scope and production readiness
 
-This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication, variants, review ingestion/insights, product discovery, configurable AI copy generation and catalogue-grounded support are implemented. Shopify OAuth/sync, payments, order management, email delivery, password recovery, refresh-token rotation, team invitations, semantic review intelligence, support conversation history and a full analytics suite remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
+This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication and switching, invitations, variants, review ingestion/insights, product discovery, configurable AI copy generation, catalogue-grounded support, manual order management and basic order analytics are implemented. Shopify OAuth/sync, payment-provider checkout, SMTP delivery, password recovery, refresh-token rotation, semantic review intelligence, support conversation history and advanced analytics remain future work. Order records are manually entered; no live payment or external-store sync is implied. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
 
 
 ## Workspace team invitations
@@ -185,3 +186,15 @@ Workspace owners and admins can manage invitations:
 - `DELETE /api/v1/workspaces/invitations/{id}` revokes an invitation.
 
 The create endpoint returns the raw invitation token once for secure manual sharing. Tokens are stored as SHA-256 hashes. SMTP/email delivery and an in-app invite acceptance screen are not yet configured; do not send invitation tokens through public channels.
+
+
+## Manual order management
+
+- `POST /api/v1/orders` creates a workspace-scoped order from product IDs and quantities. Owners/admins only.
+- `GET /api/v1/orders` lists orders, with optional `status=pending|fulfilled|cancelled`, pagination and `X-Total-Count`.
+- `PATCH /api/v1/orders/{id}/status` moves a pending order to `fulfilled` or `cancelled`.
+- Creating an order validates available stock and reserves it in the same database transaction. Cancelling a pending order restores stock once. Fulfilled orders cannot be cancelled through this endpoint.
+- Order items preserve product name, SKU and unit-price snapshots if the catalogue changes later.
+- Dashboard summary includes total, pending and cancelled orders plus revenue from fulfilled orders only.
+
+These are internal/manual order records. The system does not charge customers, send shipping labels, calculate tax/shipping, or sync Shopify orders.
