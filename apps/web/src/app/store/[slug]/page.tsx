@@ -58,6 +58,16 @@ export default function PublicStorePage() {
           if (active) setCart(result.cart);
         }
         if (active) setCartToken(token);
+        const savedSupportToken = window.localStorage.getItem("shopgenius_support_" + slug);
+        if (savedSupportToken) {
+          const supportResponse = await fetch(API + "/api/v1/public/stores/" + slug + "/support/conversations/" + savedSupportToken);
+          if (supportResponse.ok) {
+            const supportBody = await supportResponse.json();
+            if (active) { setConversationToken(savedSupportToken); setMessages(supportBody.messages || []); }
+          } else {
+            window.localStorage.removeItem("shopgenius_support_" + slug);
+          }
+        }
       } catch (err) { if (active) setError(err instanceof Error ? err.message : "Could not load store."); }
       finally { if (active) setLoading(false); }
     })();
@@ -100,7 +110,7 @@ export default function PublicStorePage() {
       if (!token) {
         const response = await fetch(`${API}/api/v1/public/stores/${slug}/support/conversations`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question,customer_name:customerName || "Shopper",customer_email:customerEmail || null})});
         const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Support request failed.");
-        token = body.conversation_token; setConversationToken(token); setMessages(body.messages || []);
+        token = body.conversation_token; setConversationToken(token); window.localStorage.setItem("shopgenius_support_" + slug, token); setMessages(body.messages || []);
       } else {
         const response = await fetch(`${API}/api/v1/public/stores/${slug}/support/conversations/${token}/messages`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question})});
         const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Support request failed.");
