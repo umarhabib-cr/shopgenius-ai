@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base, Membership, Product, ProductVariant, Review, User, Workspace, WorkspaceInvitation
+from .models import Base, Membership, Order, OrderItem, Product, ProductVariant, Review, User, Workspace, WorkspaceInvitation
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./shopgenius.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -189,6 +189,47 @@ class RecommendationResponse(BaseModel):
     recommendations: list[ProductRecommendation]
     method: str
 
+
+
+
+class OrderLineInput(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(ge=1, le=100000)
+
+
+class OrderCreate(BaseModel):
+    customer_name: str = Field(min_length=2, max_length=160)
+    customer_email: EmailStr | None = None
+    notes: str = Field(default="", max_length=2000)
+    items: list[OrderLineInput] = Field(min_length=1, max_length=50)
+
+
+class OrderStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(fulfilled|cancelled)$")
+
+
+class OrderItemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int | None
+    product_name: str
+    sku: str
+    quantity: int
+    unit_price: Decimal
+    line_total: Decimal
+
+
+class OrderRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    order_number: str
+    customer_name: str
+    customer_email: EmailStr | None
+    status: str
+    subtotal: Decimal
+    notes: str
+    created_at: datetime
+    items: list[OrderItemRead]
 
 class ReviewCreate(BaseModel):
     product_id: int | None = None
@@ -647,6 +688,114 @@ def delete_product(product_id: int, membership: Membership = Depends(require_man
     db.delete(product)
     db.commit()
     return Response(status_code=204)
+
+
+
+
+@app.get("/api/v1/orders", response_model=list[OrderRead], tags=["Orders"])
+def list_orders(
+    response: Response,
+    order_status: str | None = Query(default=None, alias="status", pattern="^(pending|fulfilled|cancelled)$"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    membership: Membership = Depends(get_current_membership),
+    db: Session = Depends(get_db),
+):
+    filters = [Order.workspace_id == membership.workspace_id]
+    if order_status:
+        filters.append(Order.status == order_status)
+    total = db.scalar(select(func.count(Order.id)).where(*filters)) or 0
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
+    return db.scalars(
+        select(Order).where(*filters).order_by(Order.created_at.desc(), Order.id.desc())
+        .offset((page - 1) * page_size).limit(page_size)
+    ).all()
+
+
+@app.post("/api/v1/orders", response_model=OrderRead, status_code=201, tags=["Orders"])
+def create_order(
+    payload: OrderCreate,
+    membership: Membership = Depends(require_manager),
+    db: Session = Depends(get_db),
+):
+    quantities: dict[int, int] = {}
+    for line in payload.items:
+        quantities[line.product_id] = quantities.get(line.product_id, 0) + line.quantity
+    products = db.scalars(
+        select(Product).where(
+            Product.workspace_id == membership.workspace_id,
+            Product.id.in_(quantities.keys()),
+        ).with_for_update()
+    ).all()
+    product_by_id = {product.id: product for product in products}
+    missing = sorted(set(quantities) - set(product_by_id))
+    if missing:
+        raise HTTPException(status_code=404, detail=f"Products not found in this workspace: {missing}")
+    for product_id, quantity in quantities.items():
+        if product_by_id[product_id].stock < quantity:
+            raise HTTPException(status_code=409, detail=f"Insufficient stock for SKU {product_by_id[product_id].sku}.")
+    lines = []
+    subtotal = Decimal("0.00")
+    for product_id, quantity in quantities.items():
+        product = product_by_id[product_id]
+        unit_price = Decimal(product.price)
+        line_total = (unit_price * quantity).quantize(Decimal("0.01"))
+        subtotal += line_total
+        product.stock -= quantity
+        lines.append(OrderItem(
+            product_id=product.id,
+            product_name=product.name,
+            sku=product.sku,
+            quantity=quantity,
+            unit_price=unit_price,
+            line_total=line_total,
+        ))
+    order = Order(
+        workspace_id=membership.workspace_id,
+        order_number=f"SG-{uuid.uuid4().hex[:12].upper()}",
+        customer_name=payload.customer_name.strip(),
+        customer_email=str(payload.customer_email).lower() if payload.customer_email else None,
+        notes=payload.notes.strip(),
+        status="pending",
+        subtotal=subtotal.quantize(Decimal("0.01")),
+        items=lines,
+    )
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+@app.patch("/api/v1/orders/{order_id}/status", response_model=OrderRead, tags=["Orders"])
+def update_order_status(
+    order_id: int,
+    payload: OrderStatusUpdate,
+    membership: Membership = Depends(require_manager),
+    db: Session = Depends(get_db),
+):
+    order = db.scalar(select(Order).where(
+        Order.id == order_id, Order.workspace_id == membership.workspace_id
+    ).with_for_update())
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    if order.status == payload.status:
+        return order
+    if order.status != "pending":
+        raise HTTPException(status_code=409, detail="Only pending orders can be fulfilled or cancelled.")
+    if payload.status == "cancelled":
+        for item in order.items:
+            if item.product_id is not None:
+                product = db.scalar(select(Product).where(
+                    Product.id == item.product_id,
+                    Product.workspace_id == membership.workspace_id,
+                ).with_for_update())
+                if product:
+                    product.stock += item.quantity
+    order.status = payload.status
+    db.commit()
+    db.refresh(order)
+    return order
 
 
 @app.get("/api/v1/dashboard/summary", tags=["Dashboard"])
