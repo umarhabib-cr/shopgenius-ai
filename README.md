@@ -214,7 +214,7 @@ The authenticated workspace support endpoint `POST /api/v1/support/ask` can answ
 - `POST /api/v1/auth/refresh` rotates the refresh cookie and returns a new access token. Replaying a rotated token is rejected.
 - `POST /api/v1/auth/logout` revokes the current refresh session and clears the cookie.
 - `POST /api/v1/auth/password-reset/request` always returns a generic response to avoid account enumeration. Reset links expire after 45 minutes and are single-use. Password reset revokes all active refresh sessions.
-- `POST /api/v1/auth/email-verification/request` and `POST /api/v1/auth/email-verification/confirm` issue and consume 24-hour single-use verification tokens. Email verification is recorded but is not yet enforced as a login gate.
+- `POST /api/v1/auth/email-verification/request` and `POST /api/v1/auth/email-verification/confirm` issue and consume 24-hour single-use verification tokens. Set `REQUIRE_EMAIL_VERIFICATION=true` to require verified email addresses at login. Production defaults this to true and startup refuses to run without SMTP host/from configuration when enforcement is enabled.
 - Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` and `FRONTEND_URL` to send real email. Without SMTP, development mode exposes one-time tokens for local integration testing; production never returns raw tokens in API responses.
 - Production cookies are Secure. Keep frontend and API on the same site (for example, app.example.com and api.example.com) when using the default SameSite=Lax policy. CORS must list the exact frontend origin.
 
