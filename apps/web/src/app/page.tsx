@@ -98,7 +98,7 @@ export default function Home() {
     const request = () => fetch(input, { ...init, headers, credentials: "include" });
     const response = await request();
     if (response.status !== 401 || String(input).includes("/api/v1/auth/")) return response;
-    const refreshed = await apiFetch(`${API_URL/api/v1/auth/refresh`, { method: "POST", credentials: "include" });
+    const refreshed = await fetch(`${API_URL}/api/v1/auth/refresh`, { method: "POST", credentials: "include" });
     if (!refreshed.ok) return response;
     const payload = await refreshed.json();
     window.localStorage.setItem("shopgenius_access_token", payload.access_token);
@@ -111,7 +111,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!authReady || !token) return;
-    void fetch(`${API_URL}/api/v1/workspaces`, { headers: requestHeaders(), cache: "no-store" })
+    void apiFetch(`${API_URL}/api/v1/workspaces`, { headers: requestHeaders(), cache: "no-store" })
       .then(async response => { if (!response.ok) return; const rows: Workspace[] = await response.json(); setWorkspaces(rows); const stored = window.localStorage.getItem("shopgenius_workspace_id"); const valid = rows.some(row => String(row.id) === stored); if (!valid && rows[0]) { setSelectedWorkspaceId(String(rows[0].id)); window.localStorage.setItem("shopgenius_workspace_id", String(rows[0].id)); } })
       .catch(() => setWorkspaces([]));
   }, [authReady, token]);
@@ -122,14 +122,14 @@ export default function Home() {
     setError("");
     try {
       const [productResponse, summaryResponse] = await Promise.all([
-        fetch(`${API_URL}/api/v1/products?search=${encodeURIComponent(search)}&category=${encodeURIComponent(category)}&page=${page}&page_size=10`, { cache: "no-store", headers: requestHeaders() }),
-        fetch(`${API_URL}/api/v1/dashboard/summary`, { cache: "no-store", headers: requestHeaders() }),
+        apiFetch(`${API_URL}/api/v1/products?search=${encodeURIComponent(search)}&category=${encodeURIComponent(category)}&page=${page}&page_size=10`, { cache: "no-store", headers: requestHeaders() }),
+        apiFetch(`${API_URL}/api/v1/dashboard/summary`, { cache: "no-store", headers: requestHeaders() }),
       ]);
       if (!productResponse.ok || !summaryResponse.ok) throw new Error("Could not load store data. Check that the API is running.");
       setProducts(await productResponse.json());
       setTotalCount(Number(productResponse.headers.get("X-Total-Count") || 0));
       setSummary(await summaryResponse.json());
-      const categoryResponse = await fetch(`${API_URL}/api/v1/products/categories`, { cache: "no-store", headers: requestHeaders() });
+      const categoryResponse = await apiFetch(`${API_URL}/api/v1/products/categories`, { cache: "no-store", headers: requestHeaders() });
       if (categoryResponse.ok) setCategories(await categoryResponse.json());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -144,8 +144,8 @@ export default function Home() {
     try {
       const headers = requestHeaders();
       const [reviewsResponse, insightsResponse] = await Promise.all([
-        fetch(`${API_URL}/api/v1/reviews?page=1&page_size=8`, { cache: "no-store", headers }),
-        fetch(`${API_URL}/api/v1/reviews/insights`, { cache: "no-store", headers }),
+        apiFetch(`${API_URL}/api/v1/reviews?page=1&page_size=8`, { cache: "no-store", headers }),
+        apiFetch(`${API_URL}/api/v1/reviews/insights`, { cache: "no-store", headers }),
       ]);
       if (!reviewsResponse.ok || !insightsResponse.ok) throw new Error("Could not load review insights.");
       setReviews(await reviewsResponse.json());
@@ -159,7 +159,7 @@ export default function Home() {
   async function submitReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setReviewError("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/reviews`, {
+      const response = await apiFetch(`${API_URL}/api/v1/reviews`, {
         method: "POST",
         headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ ...reviewForm, product_id: reviewForm.product_id ? Number(reviewForm.product_id) : null, rating: Number(reviewForm.rating) }),
@@ -176,7 +176,7 @@ export default function Home() {
   async function findRecommendations(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setAssistantLoading(true); setAssistantError("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/assistant/recommendations`, {
+      const response = await apiFetch(`${API_URL}/api/v1/assistant/recommendations`, {
         method: "POST",
         headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ query: assistantQuery, category: assistantCategory || null, max_price: assistantBudget ? Number(assistantBudget) : null, limit: 6 }),
@@ -192,7 +192,7 @@ export default function Home() {
   async function generateContent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setContentError(""); setGeneratedContent(null);
     try {
-      const response = await fetch(`${API_URL}/api/v1/ai/content`, {
+      const response = await apiFetch(`${API_URL}/api/v1/ai/content`, {
         method: "POST",
         headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ product_id: Number(contentProductId), tone: contentTone, keywords: contentKeywords.split(",").map(value => value.trim()).filter(Boolean) }),
@@ -207,7 +207,7 @@ export default function Home() {
   async function askSupport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSupportLoading(true); setSupportError(""); setSupportAnswer(null);
     try {
-      const response = await fetch(`${API_URL}/api/v1/support/ask`, {
+      const response = await apiFetch(`${API_URL}/api/v1/support/ask`, {
         method: "POST",
         headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ question: supportQuestion, order_number: supportOrderNumber || null, customer_email: supportCustomerEmail || null }),
@@ -224,7 +224,7 @@ export default function Home() {
     setSaving(true); setReviewError("");
     try {
       const data = new FormData(); data.append("file", reviewCsv);
-      const response = await fetch(`${API_URL}/api/v1/reviews/import.csv`, { method: "POST", headers: requestHeaders(), body: data });
+      const response = await apiFetch(`${API_URL}/api/v1/reviews/import.csv`, { method: "POST", headers: requestHeaders(), body: data });
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail || "Review CSV import failed.");
       setReviewError(`Import complete: ${body.created} added, ${body.skipped_duplicates} duplicates skipped, ${body.errors.length} invalid rows.`);
@@ -239,7 +239,7 @@ export default function Home() {
   async function createInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setInviteError(""); setInviteMessage(""); setInviteToken("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/workspaces/invitations`, {
+      const response = await apiFetch(`${API_URL}/api/v1/workspaces/invitations`, {
         method: "POST", headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ email: inviteEmail, role: inviteRole }),
       });
@@ -248,7 +248,7 @@ export default function Home() {
       setInviteToken(body.invitation_token);
       setInviteMessage(`Invitation created for ${body.invited_email}. Share the token securely; it expires ${new Date(body.expires_at).toLocaleString()}.`);
       setInviteEmail("");
-      const list = await fetch(`${API_URL}/api/v1/workspaces/invitations`, { headers: requestHeaders(), cache: "no-store" });
+      const list = await apiFetch(`${API_URL}/api/v1/workspaces/invitations`, { headers: requestHeaders(), cache: "no-store" });
       if (list.ok) setPendingInvitations(await list.json());
     } catch (err) { setInviteError(err instanceof Error ? err.message : "Could not create invitation."); }
     finally { setSaving(false); }
@@ -257,7 +257,7 @@ export default function Home() {
   async function acceptInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setInviteError(""); setInviteMessage("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/workspaces/invitations/accept`, {
+      const response = await apiFetch(`${API_URL}/api/v1/workspaces/invitations/accept`, {
         method: "POST", headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ token: acceptToken }),
       });
@@ -265,7 +265,7 @@ export default function Home() {
       if (!response.ok) throw new Error(body.detail || "Could not accept invitation.");
       setInviteMessage("Invitation accepted. Switch to the new workspace from the workspace selector.");
       setAcceptToken("");
-      const rowsResponse = await fetch(`${API_URL}/api/v1/workspaces`, { headers: { Authorization: `Bearer ${token}` } });
+      const rowsResponse = await apiFetch(`${API_URL}/api/v1/workspaces`, { headers: { Authorization: `Bearer ${token}` } });
       if (rowsResponse.ok) setWorkspaces(await rowsResponse.json());
     } catch (err) { setInviteError(err instanceof Error ? err.message : "Could not accept invitation."); }
     finally { setSaving(false); }
@@ -273,7 +273,7 @@ export default function Home() {
 
   async function loadInvitations() {
     if (!token || !selectedWorkspaceId) return;
-    const response = await fetch(`${API_URL}/api/v1/workspaces/invitations`, { headers: requestHeaders(), cache: "no-store" });
+    const response = await apiFetch(`${API_URL}/api/v1/workspaces/invitations`, { headers: requestHeaders(), cache: "no-store" });
     if (response.ok) setPendingInvitations(await response.json());
     else setPendingInvitations([]);
   }
@@ -282,7 +282,7 @@ export default function Home() {
   const loadOrders = useCallback(async () => {
     if (!token) return;
     try {
-      const response = await fetch(`${API_URL}/api/v1/orders?page=1&page_size=20`, { headers: requestHeaders(), cache: "no-store" });
+      const response = await apiFetch(`${API_URL}/api/v1/orders?page=1&page_size=20`, { headers: requestHeaders(), cache: "no-store" });
       if (!response.ok) throw new Error("Could not load orders.");
       setOrders(await response.json()); setOrderError("");
     } catch (err) { setOrderError(err instanceof Error ? err.message : "Could not load orders."); }
@@ -293,7 +293,7 @@ export default function Home() {
   async function createOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setOrderSaving(true); setOrderError("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/orders`, { method: "POST", headers: requestHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ customer_name: orderForm.customer_name, customer_email: orderForm.customer_email || null, items: [{ product_id: Number(orderForm.product_id), quantity: Number(orderForm.quantity) }] }) });
+      const response = await apiFetch(`${API_URL}/api/v1/orders`, { method: "POST", headers: requestHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ customer_name: orderForm.customer_name, customer_email: orderForm.customer_email || null, items: [{ product_id: Number(orderForm.product_id), quantity: Number(orderForm.quantity) }] }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Could not create order.");
       setOrderForm({ customer_name: "", customer_email: "", product_id: "", quantity: "1" }); await Promise.all([loadOrders(), loadData()]);
     } catch (err) { setOrderError(err instanceof Error ? err.message : "Could not create order."); }
@@ -303,7 +303,7 @@ export default function Home() {
   async function changeOrderStatus(orderId: number, nextStatus: "fulfilled" | "cancelled") {
     setOrderError("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/orders/${orderId}/status`, { method: "PATCH", headers: requestHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ status: nextStatus }) });
+      const response = await apiFetch(`${API_URL}/api/v1/orders/${orderId}/status`, { method: "PATCH", headers: requestHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ status: nextStatus }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Could not update order.");
       await Promise.all([loadOrders(), loadData()]);
     } catch (err) { setOrderError(err instanceof Error ? err.message : "Could not update order."); }
@@ -313,7 +313,7 @@ export default function Home() {
   async function requestPasswordReset() {
     setError(""); setAuthNotice("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/auth/password-reset/request`, {
+      const response = await apiFetch(`${API_URL}/api/v1/auth/password-reset/request`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: authForm.email }), credentials: "include",
       });
@@ -326,7 +326,7 @@ export default function Home() {
   async function confirmPasswordReset() {
     setError(""); setAuthNotice("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/auth/password-reset/confirm`, {
+      const response = await apiFetch(`${API_URL}/api/v1/auth/password-reset/confirm`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: resetToken, new_password: resetPassword }), credentials: "include",
       });
@@ -347,7 +347,7 @@ export default function Home() {
     finally { setSaving(false); }
   }
 
-  function signOut() { void fetch(`${API_URL}/api/v1/auth/logout`, { method: "POST", credentials: "include" }); window.localStorage.removeItem("shopgenius_access_token"); window.localStorage.removeItem("shopgenius_workspace_id"); setWorkspaces([]); setSelectedWorkspaceId(""); setToken(null); setProducts([]); setSummary({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0, total_orders: 0, pending_orders: 0, cancelled_orders: 0, fulfilled_revenue: "0" }); }
+  function signOut() { void apiFetch(`${API_URL}/api/v1/auth/logout`, { method: "POST", credentials: "include" }); window.localStorage.removeItem("shopgenius_access_token"); window.localStorage.removeItem("shopgenius_workspace_id"); setWorkspaces([]); setSelectedWorkspaceId(""); setToken(null); setProducts([]); setSummary({ total_products: 0, total_units: 0, inventory_value: "0", low_stock_products: 0, total_orders: 0, pending_orders: 0, cancelled_orders: 0, fulfilled_revenue: "0" }); }
 
   function beginEdit(product: Product) {
     setEditingId(product.id);
@@ -372,7 +372,7 @@ export default function Home() {
       const savedProduct = await response.json();
       if (selectedImage) {
         const imageData = new FormData(); imageData.append("file", selectedImage);
-        const imageResponse = await fetch(`${API_URL}/api/v1/products/${savedProduct.id}/image`, { method: "POST", headers: requestHeaders(), body: imageData });
+        const imageResponse = await apiFetch(`${API_URL}/api/v1/products/${savedProduct.id}/image`, { method: "POST", headers: requestHeaders(), body: imageData });
         if (!imageResponse.ok) { const body = await imageResponse.json().catch(() => null); throw new Error(body?.detail || "Product saved, but image upload failed."); }
       }
       setSelectedImage(null);
@@ -391,17 +391,17 @@ export default function Home() {
   async function importCsv() {
     if (!csvFile) return;
     setSaving(true); setError("");
-    try { const data = new FormData(); data.append("file", csvFile); const response = await fetch(`${API_URL}/api/v1/products/import.csv`, { method: "POST", headers: requestHeaders(), body: data }); const body = await response.json(); if (!response.ok) throw new Error(body.detail || "CSV import failed."); setError(`Import complete: ${body.created} created, ${body.skipped_duplicates} duplicate SKUs skipped, ${body.errors.length} invalid rows.`); setCsvFile(null); setPage(1); await loadData(); } catch (err) { setError(err instanceof Error ? err.message : "CSV import failed."); } finally { setSaving(false); }
+    try { const data = new FormData(); data.append("file", csvFile); const response = await apiFetch(`${API_URL}/api/v1/products/import.csv`, { method: "POST", headers: requestHeaders(), body: data }); const body = await response.json(); if (!response.ok) throw new Error(body.detail || "CSV import failed."); setError(`Import complete: ${body.created} created, ${body.skipped_duplicates} duplicate SKUs skipped, ${body.errors.length} invalid rows.`); setCsvFile(null); setPage(1); await loadData(); } catch (err) { setError(err instanceof Error ? err.message : "CSV import failed."); } finally { setSaving(false); }
   }
 
   async function exportCsv() {
-    try { const response = await fetch(`${API_URL}/api/v1/catalogue/export.csv`, { headers: requestHeaders() }); if (!response.ok) throw new Error("CSV export failed."); const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = "shopgenius-products.csv"; link.click(); URL.revokeObjectURL(url); } catch (err) { setError(err instanceof Error ? err.message : "CSV export failed."); }
+    try { const response = await apiFetch(`${API_URL}/api/v1/catalogue/export.csv`, { headers: requestHeaders() }); if (!response.ok) throw new Error("CSV export failed."); const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = "shopgenius-products.csv"; link.click(); URL.revokeObjectURL(url); } catch (err) { setError(err instanceof Error ? err.message : "CSV export failed."); }
   }
 
   async function removeProduct(id: number) {
     if (!window.confirm("Delete this product from your catalogue?")) return;
     try {
-      const response = await fetch(`${API_URL}/api/v1/products/${id}`, { method: "DELETE", headers: requestHeaders() });
+      const response = await apiFetch(`${API_URL}/api/v1/products/${id}`, { method: "DELETE", headers: requestHeaders() });
       if (!response.ok) throw new Error("Unable to delete product.");
       await loadData();
     } catch (err) {
