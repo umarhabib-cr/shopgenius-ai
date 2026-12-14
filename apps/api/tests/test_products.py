@@ -797,7 +797,7 @@ def test_shopify_order_import_is_idempotent_and_does_not_double_reserve_stock(cl
     db.commit()
     assert updated.id == order_id
     assert updated.status == "cancelled"
-    assert updated.payment_status == "unpaid"
+    assert updated.payment_status == "refunded"
     assert db.get(main.Product, product["id"]).stock == 7
     db.close()
     listed = client.get("/api/v1/orders", headers=headers)
