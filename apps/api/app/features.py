@@ -77,7 +77,7 @@ class StorefrontSettingsInput(BaseModel):
     tagline: str = Field(default="", max_length=240)
     description: str = Field(default="", max_length=4000)
     logo_url: str | None = Field(default=None, max_length=500)
-    currency: str = Field(default="USD", min_length=3, max_length=3)
+    currency: str = Field(default="USD", min_length=3, max_length=3, pattern="^[A-Za-z]{3}$")
     published: bool = False
 
 
