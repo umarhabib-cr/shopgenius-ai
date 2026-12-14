@@ -183,7 +183,7 @@ def test_csv_import_export_is_workspace_scoped(client):
     imported = client.post(
         "/api/v1/products/import.csv",
         headers=headers,
-        files={"file": ("catalog.csv", "name,sku,price,stock,category\\nCSV Item,CSV-001,8.99,6,Office\\nCSV Item 2,CSV-002,3.50,2,Office\\nDuplicate SKU,CSV-001,1.00,1,Office", "text/csv")},
+        files={"file": ("catalog.csv", "name,sku,price,stock,category\nCSV Item,CSV-001,8.99,6,Office\nCSV Item 2,CSV-002,3.50,2,Office\nDuplicate SKU,CSV-001,1.00,1,Office", "text/csv")},
     )
     assert imported.status_code == 200
     assert imported.json()["created"] == 2
