@@ -345,8 +345,8 @@ async def upload_product_image(
     if len(content) > 5_000_000:
         raise HTTPException(status_code=413, detail="Image must be 5 MB or smaller.")
     valid_signature = (
-        (extension == ".jpg" and content.startswith(b"\\xff\\xd8\\xff"))
-        or (extension == ".png" and content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        (extension == ".jpg" and content.startswith(b"\xff\xd8\xff"))
+        or (extension == ".png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
         or (extension == ".webp" and content.startswith(b"RIFF") and content[8:12] == b"WEBP")
     )
     if not valid_signature:
