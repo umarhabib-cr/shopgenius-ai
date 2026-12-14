@@ -13,7 +13,7 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - Inventory and sales summary: product count, total units, stock value, low-stock count, order counts and fulfilled-order revenue.
 - Order management: workspace-scoped manual orders, immutable item/price snapshots, stock reservation, fulfilment and cancellation with stock restoration.
 - Stripe Checkout integration: hosted payment-session creation, signed webhook verification, amount/currency validation and payment-state tracking. Live checkout requires merchant credentials.
-- Shopify integration: signed OAuth state/HMAC validation, encrypted offline access tokens, catalogue/variant sync and signed product create/update/delete webhooks.
+- Shopify integration: signed OAuth state/HMAC validation, encrypted offline access tokens, catalogue/order sync and signed product, order and inventory-level webhooks.
 - Review intelligence API: manual review ingestion, CSV import with row validation and duplicate detection, workspace-safe review filtering, rating and sentiment summaries, and recurring positive/negative terms.
 - Shopping assistant: workspace-scoped product recommendations plus catalogue-grounded support answers with strict limits on unsupported order and policy claims.
 - AI Content Studio: configurable OpenAI/Gemini product copy generation for descriptions, SEO titles, meta descriptions and feature bullets; generated copy is returned for review and is not auto-published.
