@@ -4,6 +4,10 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 
 ## What's working in the current build
 
+- User registration and login with Argon2 password hashing and signed JWT access tokens.
+- Automatic owner workspace creation and membership records.
+- Tenant-scoped product catalogue and inventory summaries; users cannot read or modify another workspace's products.
+- Protected API endpoints with owner/admin write authorization.
 - Product catalogue API: create, list, search, retrieve, update and delete products.
 - Inventory summary: product count, total units, stock value and low-stock count.
 - Connected dashboard: live API-backed catalogue, product creation, editing, search and deletion.
