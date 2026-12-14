@@ -294,6 +294,7 @@ async def import_products(file: UploadFile = File(...), membership: Membership =
         if not reader.fieldnames or not required.issubset({h.strip().lower() for h in reader.fieldnames}):
             raise ValueError("CSV must include name, sku, price and stock columns.")
         created, skipped, errors = 0, 0, []
+        seen_skus: set[str] = set()
         for line, row in enumerate(reader, start=2):
             normalized = {(key or "").strip().lower(): (value or "").strip() for key, value in row.items()}
             try:
@@ -301,6 +302,10 @@ async def import_products(file: UploadFile = File(...), membership: Membership =
                 price, stock = Decimal(normalized["price"]), int(normalized["stock"])
                 if len(name) < 2 or len(sku) < 2 or price <= 0 or stock < 0 or stock > 1_000_000:
                     raise ValueError("Invalid name, SKU, price or stock.")
+                if sku in seen_skus:
+                    skipped += 1
+                    continue
+                seen_skus.add(sku)
                 exists = db.scalar(select(Product.id).where(Product.workspace_id == membership.workspace_id, Product.sku == sku))
                 if exists:
                     skipped += 1
@@ -339,8 +344,13 @@ async def upload_product_image(
     content = await file.read(5_000_001)
     if len(content) > 5_000_000:
         raise HTTPException(status_code=413, detail="Image must be 5 MB or smaller.")
-    if not content:
-        raise HTTPException(status_code=400, detail="Image file is empty.")
+    valid_signature = (
+        (extension == ".jpg" and content.startswith(b"\\xff\\xd8\\xff"))
+        or (extension == ".png" and content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        or (extension == ".webp" and content.startswith(b"RIFF") and content[8:12] == b"WEBP")
+    )
+    if not valid_signature:
+        raise HTTPException(status_code=400, detail="The uploaded file content does not match its image type.")
     filename = f"{uuid.uuid4().hex}{extension}"
     (UPLOAD_DIR / filename).write_bytes(content)
     product.image_url = f"/uploads/{filename}"
