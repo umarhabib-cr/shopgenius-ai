@@ -224,7 +224,7 @@ The authenticated workspace support endpoint `POST /api/v1/support/ask` can answ
 
 - `POST /api/v1/orders/{order_id}/checkout` creates a hosted Stripe Checkout session for an existing pending order. The order is workspace-scoped and owner/admin protected.
 - `POST /api/v1/payments/stripe/webhook` verifies Stripe's timestamped HMAC signature, matches the checkout session and workspace metadata, checks amount and currency, and records paid/expired states. A paid order cannot be cancelled without a verified refund flow.
-- Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STORE_CURRENCY`, `PAYMENT_SUCCESS_URL` and `PAYMENT_CANCEL_URL`. Configure the Stripe webhook endpoint to the API URL above and subscribe to `checkout.session.completed`, `checkout.session.expired` and `checkout.session.async_payment_failed`.
+- Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STORE_CURRENCY`, `NEXT_PUBLIC_STORE_CURRENCY`, `PAYMENT_SUCCESS_URL` and `PAYMENT_CANCEL_URL`. Keep the backend and frontend currency values identical. Zero- and two-decimal currencies are supported; three-decimal currencies are rejected until the product/order price schema supports three decimal places. Configure the Stripe webhook endpoint to the API URL above and subscribe to `checkout.session.completed`, `checkout.session.expired` and `checkout.session.async_payment_failed`.
 - Stripe keys are never returned to the browser. The frontend redirects to Stripe-hosted checkout. No live transaction can be exercised until valid merchant credentials and webhook configuration are supplied.
 
 
