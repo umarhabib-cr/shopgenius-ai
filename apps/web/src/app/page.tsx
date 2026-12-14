@@ -484,8 +484,14 @@ export default function Home() {
     try {
       const response = await apiFetch(`${API_URL}/api/v1/auth/${authMode}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(authMode === "register" ? authForm : { email: authForm.email, password: authForm.password }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.detail || "Authentication failed.");
+      if (!body.access_token) {
+        setAuthNotice(body.development_verification_token
+          ? "Account created. Development email verification token: " + body.development_verification_token
+          : "Account created. Verify your email before signing in.");
+        setAuthMode("login");
+        return;
+      }
       if (body.development_verification_token) setAuthNotice("Development email verification token: " + body.development_verification_token);
-      if (!body.access_token) { setAuthNotice("Account created. Verify your email before signing in."); setAuthMode("login"); return; }
       window.localStorage.setItem("shopgenius_access_token", body.access_token); setToken(body.access_token); if (body.workspace?.id) { const id = String(body.workspace.id); setSelectedWorkspaceId(id); window.localStorage.setItem("shopgenius_workspace_id", id); }
     } catch (err) { setError(err instanceof Error ? err.message : "Authentication failed."); }
     finally { setSaving(false); }
