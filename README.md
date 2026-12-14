@@ -93,7 +93,7 @@ pytest -q
 - Configure real SMTP, Shopify, Stripe and optional Shippo credentials in the deployment secret manager. Shopify inventory write-back requires the `write_inventory` scope and a fresh OAuth approval after adding it.
 - Configure public HTTPS URLs, webhook subscriptions, matching payment currencies and email delivery.
 - Public storefront/cart, persistent shopper conversations, policy knowledge, saved AI content drafts, AI review summaries, shipment tracking, Shippo tracking refresh, Stripe refunds, Shopify inventory write-back, advanced order metrics and basic operational middleware are implemented.
-- LLM-ranked product recommendations, Shopify-originated refund sync, shipping-label purchase, tax calculation and carrier fulfilment automation are not implemented.
+- Shopify-originated refund sync, shipping-label purchase, tax calculation and carrier fulfilment automation are not implemented.
 - The built-in rate limiter is process-local. Configure distributed API-gateway rate limiting, centralized logs, alerting, external uptime monitoring and encrypted off-host backups.
 - Complete manual end-to-end staging acceptance with real provider sandbox credentials before production traffic. Automated CI is not a substitute for staging acceptance.
 
@@ -144,12 +144,13 @@ Sentiment currently uses a transparent, deterministic keyword-and-rating baselin
 
 ## Shopping assistant (catalogue retrieval baseline)
 
-- `POST /api/v1/assistant/recommendations` — authenticated, tenant-scoped recommendations.
+- `POST /api/v1/assistant/recommendations` — deterministic authenticated, tenant-scoped recommendations.
+- `POST /api/v1/assistant/ai-recommendations` — optional provider-backed reranking restricted to the current workspace's matching catalogue candidates, with deterministic fallback.
 - `POST /api/v1/assistant/compare` — compare two to four products from the active workspace; duplicate IDs and cross-workspace IDs are rejected.
 - Request fields: `query` (required), optional `category`, optional `max_price`, and `limit` (1–20).
 - Results include the matching product, a transparent keyword relevance score, and reasons such as search-term matches, budget fit and stock status.
 
-Product discovery currently uses deterministic workspace-scoped keyword retrieval, not LLM-ranked product selection. The public storefront support assistant stores conversation messages in PostgreSQL and can use published store policies and catalogue facts as grounding. LLM ranking remains a future enhancement.
+Product discovery first retrieves matching products inside the active workspace, then optionally uses the configured AI provider to rerank only those candidates. Without an AI provider, it uses deterministic keyword ranking. The public storefront support assistant stores conversation messages in PostgreSQL and can use published store policies and catalogue facts as grounding. LLM ranking remains a future enhancement.
 
 
 ## AI provider configuration
