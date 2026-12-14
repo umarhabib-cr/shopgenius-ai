@@ -567,7 +567,7 @@ def refund_order(order_id: int, payload: RefundInput, membership: Membership = D
     if order.payment_status != "paid" or not order.stripe_session_id:
         raise HTTPException(status_code=409, detail="Only Stripe-paid orders can be refunded through this endpoint.")
     already_refunded = db.scalar(select(func.coalesce(func.sum(RefundRecord.amount), 0)).where(
-        RefundRecord.order_id == order.id, RefundRecord.status == "succeeded"))
+        RefundRecord.order_id == order.id, RefundRecord.status.in_(["succeeded", "pending", "processing"])))
     remaining = order.subtotal - Decimal(str(already_refunded or 0))
     amount = payload.amount or remaining
     if amount > remaining or amount <= 0:
