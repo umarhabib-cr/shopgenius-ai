@@ -188,10 +188,10 @@ def test_csv_import_export_is_workspace_scoped(client):
     assert imported.status_code == 200
     assert imported.json()["created"] == 2
     assert imported.json()["skipped_duplicates"] == 1
-    exported = client.get("/api/v1/products/export.csv", headers=headers)
+    exported = client.get("/api/v1/catalogue/export.csv", headers=headers)
     assert exported.status_code == 200
     assert "CSV-001" in exported.text
-    other_export = client.get("/api/v1/products/export.csv", headers=auth(second["access_token"]))
+    other_export = client.get("/api/v1/catalogue/export.csv", headers=auth(second["access_token"]))
     assert other_export.status_code == 200
     assert "CSV-001" not in other_export.text
 
