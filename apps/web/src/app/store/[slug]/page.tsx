@@ -111,6 +111,7 @@ export default function PublicStorePage() {
     finally { setSupportBusy(false); }
   }
   const money = (value:string) => new Intl.NumberFormat(undefined,{style:"currency",currency:store?.currency || "USD"}).format(Number(value));
+  const assetUrl = (path:string|null) => path ? (path.startsWith("http") ? path : API + path) : "";
 
   if (loading) return <main className="min-h-screen bg-[#090a0c] p-10 text-[#d8dadd]">Loading storefront…</main>;
   if (!store) return <main className="min-h-screen bg-[#090a0c] p-10 text-[#d8dadd]"><h1 className="text-2xl">Store unavailable</h1><p className="mt-3 text-sm text-[#92979f]">{error}</p><Link href="/" className="mt-5 inline-block underline">Back to ShopGenius AI</Link></main>;
@@ -121,13 +122,13 @@ export default function PublicStorePage() {
       <div className="flex items-center gap-2 text-sm"><ShoppingBag size={17}/>{cart.items.reduce((sum,item)=>sum+item.quantity,0)} items</div>
     </div></header>
     <section className="mx-auto max-w-7xl px-6 py-14">
-      <div className="mb-12 max-w-3xl">{store.logo_url && <img src={store.logo_url} alt="" className="mb-5 h-14 max-w-48 object-contain"/>}<p className="text-xs tracking-[.24em] text-[#969ca5]">OFFICIAL STORE</p><h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">{store.name}</h1>{store.tagline && <p className="mt-3 text-lg text-[#b4b8bf]">{store.tagline}</p>}{store.description && <p className="mt-4 max-w-2xl text-sm leading-7 text-[#92979f]">{store.description}</p>}</div>
+      <div className="mb-12 max-w-3xl">{store.logo_url && <img src={assetUrl(store.logo_url)} alt="" className="mb-5 h-14 max-w-48 object-contain"/>}<p className="text-xs tracking-[.24em] text-[#969ca5]">OFFICIAL STORE</p><h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">{store.name}</h1>{store.tagline && <p className="mt-3 text-lg text-[#b4b8bf]">{store.tagline}</p>}{store.description && <p className="mt-4 max-w-2xl text-sm leading-7 text-[#92979f]">{store.description}</p>}</div>
       {error && <p role="alert" className="mb-5 rounded-lg border border-rose-900/60 bg-rose-950/20 p-3 text-sm text-rose-200">{error}</p>}
       {orderMessage && <p className="mb-5 rounded-lg border border-emerald-900/60 p-3 text-sm text-emerald-200">{orderMessage}</p>}
       <div className="grid gap-10 lg:grid-cols-[1fr_360px]">
         <section><div className="mb-5 flex items-end justify-between"><div><p className="text-xs tracking-[.2em] text-[#92979f]">THE COLLECTION</p><h2 className="mt-2 text-2xl font-semibold">Shop products</h2></div><span className="text-xs text-[#92979f]">{products.length} available</span></div>
           {products.length===0 ? <p className="rounded-xl border border-dashed border-[#30343b] p-8 text-sm text-[#92979f]">No products are currently available.</p> : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{products.map(product=><article key={product.id} className="overflow-hidden rounded-xl border border-[#282c33] bg-[#111419]">
-            <div className="aspect-[4/3] bg-[#1a1e24]">{product.image_url ? <img src={product.image_url} alt={product.name} className="h-full w-full object-cover"/> : <div className="flex h-full items-center justify-center text-xs tracking-widest text-[#555c66]">SHOPGENIUS</div>}</div>
+            <div className="aspect-[4/3] bg-[#1a1e24]">{product.image_url ? <img src={assetUrl(product.image_url)} alt={product.name} className="h-full w-full object-cover"/> : <div className="flex h-full items-center justify-center text-xs tracking-widest text-[#555c66]">SHOPGENIUS</div>}</div>
             <div className="p-4"><p className="text-[10px] tracking-widest text-[#858c96]">{product.category}</p><h3 className="mt-2 font-medium">{product.name}</h3><p className="mt-2 line-clamp-2 min-h-10 text-xs leading-5 text-[#969ca5]">{product.description}</p><div className="mt-4 flex items-center justify-between"><span className="font-semibold">{money(product.price)}</span><button onClick={()=>void add(product.id)} className="rounded-lg border border-[#555b65] px-3 py-2 text-xs hover:bg-[#252a31]">Add to cart</button></div><p className="mt-2 text-[10px] text-[#7f8791]">{product.stock} in stock</p></div>
           </article>)}</div>}
         </section>
