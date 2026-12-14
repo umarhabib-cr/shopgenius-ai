@@ -60,7 +60,7 @@ async def lifespan(_: FastAPI):
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "uploads"))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="ShopGenius AI API", description="Commerce intelligence API.", version="0.6.0", lifespan=lifespan)
+app = FastAPI(title="ShopGenius AI API", description="Commerce intelligence API.", version="0.8.0", lifespan=lifespan)
 app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 app.add_middleware(
     CORSMiddleware,
@@ -448,7 +448,7 @@ def require_manager(membership: Membership = Depends(get_current_membership)) ->
 
 @app.get("/health", tags=["Operations"])
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "shopgenius-api", "version": "0.6.0"}
+    return {"status": "ok", "service": "shopgenius-api", "version": "0.8.0"}
 
 
 @app.get("/health/ready", tags=["Operations"])
