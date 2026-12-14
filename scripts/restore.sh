@@ -19,11 +19,16 @@ echo "WARNING: this overwrites the current PostgreSQL database and uploaded prod
 read -r -p "Type RESTORE to continue: " confirmation
 [[ "$confirmation" == "RESTORE" ]] || { echo "Restore cancelled."; exit 1; }
 
-docker compose up -d db api
+docker compose stop web api || true
+docker compose up -d db
+docker compose exec -T db sh -lc 'until pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done'
 echo "Restoring PostgreSQL..."
 docker compose exec -T db sh -lc 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$BACKUP_DIR/database.dump"
 
+docker compose up -d api
+until docker compose exec -T api python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)" >/dev/null 2>&1; do sleep 2; done
 echo "Restoring product uploads..."
 docker compose exec -T api sh -lc 'find /app/uploads -mindepth 1 -delete && tar -xzf - -C /app/uploads' < "$BACKUP_DIR/product_uploads.tar.gz"
+docker compose up -d web
 
 echo "Restore complete. Verify /health/ready and perform application smoke tests."
