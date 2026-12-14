@@ -88,14 +88,14 @@ export default function Home() {
     setError("");
     try {
       const [productResponse, summaryResponse] = await Promise.all([
-        fetch(`${API_URL}/api/v1/products?search=${encodeURIComponent(search)}&category=${encodeURIComponent(category)}&page=${page}&page_size=10`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API_URL}/api/v1/dashboard/summary`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_URL}/api/v1/products?search=${encodeURIComponent(search)}&category=${encodeURIComponent(category)}&page=${page}&page_size=10`, { cache: "no-store", headers: requestHeaders() }),
+        fetch(`${API_URL}/api/v1/dashboard/summary`, { cache: "no-store", headers: requestHeaders() }),
       ]);
       if (!productResponse.ok || !summaryResponse.ok) throw new Error("Could not load store data. Check that the API is running.");
       setProducts(await productResponse.json());
       setTotalCount(Number(productResponse.headers.get("X-Total-Count") || 0));
       setSummary(await summaryResponse.json());
-      const categoryResponse = await fetch(`${API_URL}/api/v1/products/categories`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } });
+      const categoryResponse = await fetch(`${API_URL}/api/v1/products/categories`, { cache: "no-store", headers: requestHeaders() });
       if (categoryResponse.ok) setCategories(await categoryResponse.json());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -118,7 +118,7 @@ export default function Home() {
       setReviewInsights(await insightsResponse.json());
       setReviewError("");
     } catch (err) { setReviewError(err instanceof Error ? err.message : "Could not load review insights."); }
-  }, [token]);
+  }, [token, selectedWorkspaceId]);
 
   useEffect(() => { if (authReady && token) void loadReviewData(); }, [authReady, token, loadReviewData]);
 
@@ -144,7 +144,7 @@ export default function Home() {
     try {
       const response = await fetch(`${API_URL}/api/v1/assistant/recommendations`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ query: assistantQuery, category: assistantCategory || null, max_price: assistantBudget ? Number(assistantBudget) : null, limit: 6 }),
       });
       const body = await response.json();
@@ -160,7 +160,7 @@ export default function Home() {
     try {
       const response = await fetch(`${API_URL}/api/v1/ai/content`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ product_id: Number(contentProductId), tone: contentTone, keywords: contentKeywords.split(",").map(value => value.trim()).filter(Boolean) }),
       });
       const body = await response.json();
@@ -175,7 +175,7 @@ export default function Home() {
     try {
       const response = await fetch(`${API_URL}/api/v1/support/ask`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ question: supportQuestion }),
       });
       const body = await response.json();
@@ -190,7 +190,7 @@ export default function Home() {
     setSaving(true); setReviewError("");
     try {
       const data = new FormData(); data.append("file", reviewCsv);
-      const response = await fetch(`${API_URL}/api/v1/reviews/import.csv`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: data });
+      const response = await fetch(`${API_URL}/api/v1/reviews/import.csv`, { method: "POST", headers: requestHeaders(), body: data });
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail || "Review CSV import failed.");
       setReviewError(`Import complete: ${body.created} added, ${body.skipped_duplicates} duplicates skipped, ${body.errors.length} invalid rows.`);
@@ -226,7 +226,7 @@ export default function Home() {
     try {
       const response = await fetch(editingId ? `${API_URL}/api/v1/products/${editingId}` : `${API_URL}/api/v1/products`, {
         method: editingId ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ ...form, price: Number(form.price), stock: Number(form.stock) }),
       });
       if (!response.ok) {
@@ -236,7 +236,7 @@ export default function Home() {
       const savedProduct = await response.json();
       if (selectedImage) {
         const imageData = new FormData(); imageData.append("file", selectedImage);
-        const imageResponse = await fetch(`${API_URL}/api/v1/products/${savedProduct.id}/image`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: imageData });
+        const imageResponse = await fetch(`${API_URL}/api/v1/products/${savedProduct.id}/image`, { method: "POST", headers: requestHeaders(), body: imageData });
         if (!imageResponse.ok) { const body = await imageResponse.json().catch(() => null); throw new Error(body?.detail || "Product saved, but image upload failed."); }
       }
       setSelectedImage(null);
@@ -255,17 +255,17 @@ export default function Home() {
   async function importCsv() {
     if (!csvFile) return;
     setSaving(true); setError("");
-    try { const data = new FormData(); data.append("file", csvFile); const response = await fetch(`${API_URL}/api/v1/products/import.csv`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: data }); const body = await response.json(); if (!response.ok) throw new Error(body.detail || "CSV import failed."); setError(`Import complete: ${body.created} created, ${body.skipped_duplicates} duplicate SKUs skipped, ${body.errors.length} invalid rows.`); setCsvFile(null); setPage(1); await loadData(); } catch (err) { setError(err instanceof Error ? err.message : "CSV import failed."); } finally { setSaving(false); }
+    try { const data = new FormData(); data.append("file", csvFile); const response = await fetch(`${API_URL}/api/v1/products/import.csv`, { method: "POST", headers: requestHeaders(), body: data }); const body = await response.json(); if (!response.ok) throw new Error(body.detail || "CSV import failed."); setError(`Import complete: ${body.created} created, ${body.skipped_duplicates} duplicate SKUs skipped, ${body.errors.length} invalid rows.`); setCsvFile(null); setPage(1); await loadData(); } catch (err) { setError(err instanceof Error ? err.message : "CSV import failed."); } finally { setSaving(false); }
   }
 
   async function exportCsv() {
-    try { const response = await fetch(`${API_URL}/api/v1/catalogue/export.csv`, { headers: { Authorization: `Bearer ${token}` } }); if (!response.ok) throw new Error("CSV export failed."); const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = "shopgenius-products.csv"; link.click(); URL.revokeObjectURL(url); } catch (err) { setError(err instanceof Error ? err.message : "CSV export failed."); }
+    try { const response = await fetch(`${API_URL}/api/v1/catalogue/export.csv`, { headers: requestHeaders() }); if (!response.ok) throw new Error("CSV export failed."); const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = "shopgenius-products.csv"; link.click(); URL.revokeObjectURL(url); } catch (err) { setError(err instanceof Error ? err.message : "CSV export failed."); }
   }
 
   async function removeProduct(id: number) {
     if (!window.confirm("Delete this product from your catalogue?")) return;
     try {
-      const response = await fetch(`${API_URL}/api/v1/products/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+      const response = await fetch(`${API_URL}/api/v1/products/${id}`, { method: "DELETE", headers: requestHeaders() });
       if (!response.ok) throw new Error("Unable to delete product.");
       await loadData();
     } catch (err) {
