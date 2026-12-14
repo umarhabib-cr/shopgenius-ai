@@ -836,7 +836,7 @@ def test_shopify_inventory_webhook_updates_available_stock_across_locations(clie
         scopes="read_inventory",
     )
     db.add(connection)
-    db.get(main.Product, product["id"]).shopify_inventory_item_id = "inventory-123"
+    db.get(main.Product, product["id"]).shopify_inventory_item_id = "123"
     db.commit()
     db.close()
 
