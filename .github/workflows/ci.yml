@@ -21,6 +21,10 @@ jobs:
           cache-dependency-path: apps/api/requirements.txt
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
+      - name: Verify database migration on a clean SQLite database
+        run: alembic upgrade head
+        env:
+          DATABASE_URL: sqlite:///./ci-migration.db
 
   frontend:
     runs-on: ubuntu-latest
