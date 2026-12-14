@@ -1,23 +1,30 @@
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import os
+import re
+import secrets
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi.security import OAuth2PasswordBearer
+from jose import JWTError, jwt
+from pwdlib import PasswordHash
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base, Product
+from .models import Base, Membership, Product, User, Workspace
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "sqlite:///./shopgenius.db",
-)
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./shopgenius.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=connect_args)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-only-change-this-secret-before-deploying")
+ALGORITHM = "HS256"
+ACCESS_TOKEN_MINUTES = int(os.getenv("ACCESS_TOKEN_MINUTES", "60"))
+password_hash = PasswordHash.recommended()
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
 
 @asynccontextmanager
@@ -26,20 +33,46 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(
-    title="ShopGenius AI API",
-    description="API for the ShopGenius AI commerce intelligence platform.",
-    version="0.2.0",
-    lifespan=lifespan,
-)
-
+app = FastAPI(title="ShopGenius AI API", description="Commerce intelligence API.", version="0.3.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+
+class RegisterInput(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=160)
+    password: str = Field(min_length=10, max_length=128)
+    workspace_name: str = Field(min_length=2, max_length=160)
+
+
+class LoginInput(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserRead(BaseModel):
+    id: int
+    email: EmailStr
+    full_name: str
+
+
+class WorkspaceRead(BaseModel):
+    id: int
+    name: str
+    slug: str
+    role: str
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserRead
+    workspace: WorkspaceRead
 
 
 class ProductCreate(BaseModel):
@@ -62,7 +95,6 @@ class ProductUpdate(BaseModel):
 
 class ProductRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-
     id: int
     name: str
     sku: str
@@ -81,9 +113,66 @@ def get_db():
         db.close()
 
 
+def make_slug(name: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "store"
+    return f"{base}-{secrets.token_hex(3)}"
+
+
+def create_access_token(user_id: int) -> str:
+    expires = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_MINUTES)
+    return jwt.encode({"sub": str(user_id), "exp": expires}, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def auth_response(user: User, membership: Membership) -> AuthResponse:
+    return AuthResponse(
+        access_token=create_access_token(user.id),
+        user=UserRead(id=user.id, email=user.email, full_name=user.full_name),
+        workspace=WorkspaceRead(
+            id=membership.workspace.id,
+            name=membership.workspace.name,
+            slug=membership.workspace.slug,
+            role=membership.role,
+        ),
+    )
+
+
+def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+    credentials_error = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or expired authentication token.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id = int(payload.get("sub", ""))
+    except (JWTError, ValueError, TypeError):
+        raise credentials_error
+    user = db.get(User, user_id)
+    if not user or not user.is_active:
+        raise credentials_error
+    return user
+
+
+def get_current_membership(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> Membership:
+    membership = db.scalar(
+        select(Membership).where(Membership.user_id == user.id).order_by(Membership.id)
+    )
+    if not membership:
+        raise HTTPException(status_code=403, detail="No workspace membership is assigned.")
+    return membership
+
+
+def require_manager(membership: Membership = Depends(get_current_membership)) -> Membership:
+    if membership.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Workspace owner or admin role required.")
+    return membership
+
+
 @app.get("/health", tags=["Operations"])
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "shopgenius-api", "version": "0.2.0"}
+    return {"status": "ok", "service": "shopgenius-api", "version": "0.3.0"}
 
 
 @app.get("/api/v1", tags=["Operations"])
@@ -91,31 +180,62 @@ def api_root() -> dict[str, str]:
     return {"message": "ShopGenius AI API", "docs": "/docs"}
 
 
+@app.post("/api/v1/auth/register", response_model=AuthResponse, status_code=201, tags=["Authentication"])
+def register(payload: RegisterInput, db: Session = Depends(get_db)):
+    email = str(payload.email).lower()
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    user = User(email=email, full_name=payload.full_name.strip(), password_hash=password_hash.hash(payload.password))
+    workspace = Workspace(name=payload.workspace_name.strip(), slug=make_slug(payload.workspace_name))
+    db.add_all([user, workspace])
+    db.flush()
+    membership = Membership(user_id=user.id, workspace_id=workspace.id, role="owner")
+    db.add(membership)
+    db.commit()
+    db.refresh(user)
+    db.refresh(membership)
+    return auth_response(user, membership)
+
+
+@app.post("/api/v1/auth/login", response_model=AuthResponse, tags=["Authentication"])
+def login(payload: LoginInput, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.email == str(payload.email).lower()))
+    if not user or not password_hash.verify(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Incorrect email or password.", headers={"WWW-Authenticate": "Bearer"})
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="This account is disabled.")
+    membership = db.scalar(select(Membership).where(Membership.user_id == user.id).order_by(Membership.id))
+    if not membership:
+        raise HTTPException(status_code=403, detail="No workspace membership is assigned.")
+    return auth_response(user, membership)
+
+
+@app.get("/api/v1/auth/me", response_model=AuthResponse, tags=["Authentication"])
+def me(user: User = Depends(get_current_user), membership: Membership = Depends(get_current_membership)):
+    return auth_response(user, membership)
+
+
+@app.get("/api/v1/workspaces", response_model=list[WorkspaceRead], tags=["Workspaces"])
+def list_workspaces(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.execute(select(Workspace, Membership.role).join(Membership).where(Membership.user_id == user.id)).all()
+    return [WorkspaceRead(id=w.id, name=w.name, slug=w.slug, role=role) for w, role in rows]
+
+
 @app.get("/api/v1/products", response_model=list[ProductRead], tags=["Products"])
-def list_products(
-    search: str | None = Query(default=None, max_length=160),
-    db: Session = Depends(get_db),
-):
-    statement = select(Product).order_by(Product.created_at.desc())
+def list_products(search: str | None = Query(default=None, max_length=160), membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
+    statement = select(Product).where(Product.workspace_id == membership.workspace_id).order_by(Product.created_at.desc())
     if search:
         term = f"%{search.strip()}%"
-        statement = statement.where(
-            Product.name.ilike(term) | Product.sku.ilike(term) | Product.category.ilike(term)
-        )
+        statement = statement.where(Product.name.ilike(term) | Product.sku.ilike(term) | Product.category.ilike(term))
     return db.scalars(statement).all()
 
 
-@app.post(
-    "/api/v1/products",
-    response_model=ProductRead,
-    status_code=status.HTTP_201_CREATED,
-    tags=["Products"],
-)
-def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
-    existing = db.scalar(select(Product).where(Product.sku == payload.sku))
+@app.post("/api/v1/products", response_model=ProductRead, status_code=201, tags=["Products"])
+def create_product(payload: ProductCreate, membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
+    existing = db.scalar(select(Product).where(Product.workspace_id == membership.workspace_id, Product.sku == payload.sku))
     if existing:
-        raise HTTPException(status_code=409, detail="A product with this SKU already exists.")
-    product = Product(**payload.model_dump())
+        raise HTTPException(status_code=409, detail="A product with this SKU already exists in this workspace.")
+    product = Product(**payload.model_dump(), workspace_id=membership.workspace_id)
     db.add(product)
     db.commit()
     db.refresh(product)
@@ -123,25 +243,21 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
 
 
 @app.get("/api/v1/products/{product_id}", response_model=ProductRead, tags=["Products"])
-def get_product(product_id: int, db: Session = Depends(get_db)):
-    product = db.get(Product, product_id)
+def get_product(product_id: int, membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.workspace_id == membership.workspace_id))
     if not product:
         raise HTTPException(status_code=404, detail="Product not found.")
     return product
 
 
 @app.patch("/api/v1/products/{product_id}", response_model=ProductRead, tags=["Products"])
-def update_product(product_id: int, payload: ProductUpdate, db: Session = Depends(get_db)):
-    product = db.get(Product, product_id)
+def update_product(product_id: int, payload: ProductUpdate, membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.workspace_id == membership.workspace_id))
     if not product:
         raise HTTPException(status_code=404, detail="Product not found.")
     changes = payload.model_dump(exclude_unset=True, exclude_none=True)
-    if "sku" in changes:
-        duplicate = db.scalar(
-            select(Product).where(Product.sku == changes["sku"], Product.id != product_id)
-        )
-        if duplicate:
-            raise HTTPException(status_code=409, detail="A product with this SKU already exists.")
+    if "sku" in changes and db.scalar(select(Product).where(Product.workspace_id == membership.workspace_id, Product.sku == changes["sku"], Product.id != product_id)):
+        raise HTTPException(status_code=409, detail="A product with this SKU already exists in this workspace.")
     for field, value in changes.items():
         setattr(product, field, value)
     db.commit()
@@ -149,27 +265,21 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
     return product
 
 
-@app.delete("/api/v1/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Products"])
-def delete_product(product_id: int, db: Session = Depends(get_db)):
-    product = db.get(Product, product_id)
+@app.delete("/api/v1/products/{product_id}", status_code=204, tags=["Products"])
+def delete_product(product_id: int, membership: Membership = Depends(require_manager), db: Session = Depends(get_db)):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.workspace_id == membership.workspace_id))
     if not product:
         raise HTTPException(status_code=404, detail="Product not found.")
     db.delete(product)
     db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return Response(status_code=204)
 
 
 @app.get("/api/v1/dashboard/summary", tags=["Dashboard"])
-def dashboard_summary(db: Session = Depends(get_db)):
-    total_products = db.scalar(select(func.count(Product.id))) or 0
-    total_units = db.scalar(select(func.coalesce(func.sum(Product.stock), 0))) or 0
-    inventory_value = db.scalar(
-        select(func.coalesce(func.sum(Product.price * Product.stock), 0))
-    ) or 0
-    low_stock = db.scalar(select(func.count(Product.id)).where(Product.stock < 5)) or 0
-    return {
-        "total_products": total_products,
-        "total_units": total_units,
-        "inventory_value": str(inventory_value),
-        "low_stock_products": low_stock,
-    }
+def dashboard_summary(membership: Membership = Depends(get_current_membership), db: Session = Depends(get_db)):
+    scope = Product.workspace_id == membership.workspace_id
+    total_products = db.scalar(select(func.count(Product.id)).where(scope)) or 0
+    total_units = db.scalar(select(func.coalesce(func.sum(Product.stock), 0)).where(scope)) or 0
+    inventory_value = db.scalar(select(func.coalesce(func.sum(Product.price * Product.stock), 0)).where(scope)) or 0
+    low_stock = db.scalar(select(func.count(Product.id)).where(scope, Product.stock < 5)) or 0
+    return {"total_products": total_products, "total_units": total_units, "inventory_value": str(inventory_value), "low_stock_products": low_stock}
