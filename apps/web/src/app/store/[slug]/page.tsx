@@ -39,6 +39,10 @@ export default function PublicStorePage() {
         if (!response.ok) throw new Error(body.detail || "This storefront is unavailable.");
         if (!active) return;
         setStore(body.store); setProducts(body.products || []);
+        const paymentState = new URLSearchParams(window.location.search).get("payment");
+        const returnedOrder = new URLSearchParams(window.location.search).get("order");
+        if (paymentState === "success") setOrderMessage("Payment submitted for " + (returnedOrder || "your order") + ". The store is confirming the payment securely.");
+        if (paymentState === "cancelled") setOrderMessage("Checkout was cancelled. Your store team can help you complete the order.");
         const key = `shopgenius_cart_${slug}`;
         let token = window.localStorage.getItem(key) || "";
         if (token) {
