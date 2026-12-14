@@ -762,6 +762,11 @@ def test_stripe_paid_webhook_marks_order_paid_and_blocks_unrefunded_cancel(clien
     assert webhook.status_code == 200
     orders = client.get("/api/v1/orders", headers=headers).json()
     assert orders[0]["payment_status"] == "paid"
+    analytics = client.get("/api/v1/dashboard/analytics", headers=headers)
+    assert analytics.status_code == 200
+    assert analytics.json()["top_products"][0]["name"] == "Paid Product"
+    assert analytics.json()["top_products"][0]["units_sold"] == 1
+    assert analytics.json()["daily_revenue"]
     blocked = client.patch(f"/api/v1/orders/{order['id']}/status", headers=headers,
         json={"status": "cancelled"})
     assert blocked.status_code == 409
