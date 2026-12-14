@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import base64
 import csv
 import hashlib
 import hmac
@@ -11,11 +12,12 @@ import re
 import secrets
 import uuid
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import Cookie, Depends, FastAPI, File, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from cryptography.fernet import Fernet, InvalidToken
@@ -1057,7 +1059,7 @@ def shopify_connect(shop: str, membership: Membership = Depends(require_manager)
     db.add(ShopifyOAuthState(workspace_id=membership.workspace_id, user_id=user.id, shop_domain=shop,
         state_hash=hash_secret(raw_state), expires_at=datetime.now(timezone.utc) + timedelta(minutes=10)))
     db.commit()
-    scopes = os.getenv("SHOPIFY_SCOPES", "read_products,read_inventory")
+    scopes = os.getenv("SHOPIFY_SCOPES", "read_products,read_inventory,write_webhooks")
     redirect_uri = f"{APP_URL}/api/v1/integrations/shopify/callback"
     authorization_url = f"https://{shop}/admin/oauth/authorize?{urlencode({'client_id': api_key, 'scope': scopes, 'redirect_uri': redirect_uri, 'state': raw_state})}"
     return {"authorization_url": authorization_url, "expires_in_seconds": 600}
@@ -1099,7 +1101,19 @@ def shopify_callback(request: Request, db: Session = Depends(get_db)):
             access_token_encrypted=encrypted, scopes=token_data.get("scope", "")))
     oauth_state.used_at = now
     db.commit()
-    return {"connected": True, "shop_domain": shop, "message": "Shopify is connected. Run catalogue sync from the dashboard."}
+    webhooks_registered = True
+    webhook_url = f"{APP_URL}/api/v1/integrations/shopify/webhook"
+    for topic in ("products/create", "products/update", "products/delete"):
+        try:
+            hook_response = httpx.post(f"https://{shop}/admin/api/2026-10/webhooks.json",
+                headers={"X-Shopify-Access-Token": access_token},
+                json={"webhook": {"topic": topic, "address": webhook_url, "format": "json"}},
+                timeout=15.0)
+            if hook_response.status_code not in {200, 201, 422}:
+                webhooks_registered = False
+        except httpx.HTTPError:
+            webhooks_registered = False
+    return RedirectResponse(url=f"{FRONTEND_URL}/?shopify=connected&webhooks={'ok' if webhooks_registered else 'check'}", status_code=303)
 
 
 @app.post("/api/v1/integrations/shopify/sync", tags=["Integrations"])
