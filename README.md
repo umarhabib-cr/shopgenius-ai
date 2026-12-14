@@ -8,7 +8,7 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - Automatic owner workspace creation and membership records.
 - Tenant-scoped product catalogue and inventory summaries; users cannot read or modify another workspace's products.
 - Protected API endpoints with owner/admin write authorization.
-- Product catalogue API: create, list, search, retrieve, update and delete products.
+- Product catalogue API: create, list, search, retrieve, update and delete products, including workspace-scoped product variants.
 - Inventory summary: product count, total units, stock value and low-stock count.
 - Connected dashboard: live API-backed catalogue, product creation, editing, search, category filters, pagination, image uploads and CSV import/export.
 - PostgreSQL persistence through SQLAlchemy.
@@ -91,6 +91,7 @@ The authenticated product catalogue now supports:
 - CSV import via `POST /api/v1/products/import.csv` (UTF-8, up to 2 MB). Required columns: `name,sku,price,stock`; optional columns: `description,category,image_url`. Existing SKUs are skipped and row errors are returned.
 - CSV export via `GET /api/v1/catalogue/export.csv`.
 - Product image upload via `POST /api/v1/products/{id}/image`. JPEG, PNG and WebP are accepted up to 5 MB. Images are stored in the API uploads directory and served under `/uploads`.
+- Product variants with their own SKU, price, stock and option attributes. Variant create, list, update and delete endpoints are nested under `/api/v1/products/{id}/variants` and enforce workspace isolation.
 
 Docker Compose persists uploaded product images in the `product_uploads` volume. Back up this volume along with PostgreSQL data.
 
