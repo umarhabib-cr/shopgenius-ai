@@ -85,7 +85,7 @@ pytest -q
 1. Complete provider credential setup and end-to-end staging acceptance for SMTP, Shopify and Stripe.
 2. Stronger multilingual review sentiment and semantic review summaries.
 3. AI content publishing workflow and saved content history.
-4. Persistent shopper conversations and LLM-ranked product recommendations.
+4. Public shopper storefront/cart, persistent shopper conversations and LLM-ranked product recommendations.
 5. Shipping carrier integration, store policy knowledge base, refunds and inventory write-back.
 6. Advanced analytics, monitoring, automated backups and production hardening.
 7. Production operations, observability, rate limiting and full staging acceptance.
@@ -178,7 +178,7 @@ The initial baseline creates missing tables from the current ORM metadata. It do
 
 ## Current scope and production readiness
 
-This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication and switching, invitations, variants, review ingestion/insights, deterministic product discovery, configurable AI copy generation, catalogue-grounded support with verified order lookup and session conversation context, product comparisons, manual order management and 30-day paid-sales analytics are implemented. Account refresh rotation, password reset, email verification, Shopify OAuth/product/order sync, Stripe Checkout and payment webhooks are implemented behind provider configuration. They are not live until valid SMTP, Shopify and Stripe credentials are supplied and staging verification is completed. Semantic review intelligence, durable support conversation history, shipping carrier integration, refunds, Shopify inventory write-back, advanced analytics, observability and automated backups remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
+This repository is a self-hostable development release, not yet a fully production-hardened SaaS. The core catalogue, workspace-scoped authentication and switching, invitations, variants, review ingestion/insights, deterministic product discovery, configurable AI copy generation, catalogue-grounded support with verified order lookup and session conversation context, product comparisons, manual order management and 30-day paid-sales analytics are implemented. Account refresh rotation, password reset, email verification, Shopify OAuth/product/order sync, Stripe Checkout and payment webhooks are implemented behind provider configuration. They are not live until valid SMTP, Shopify and Stripe credentials are supplied and staging verification is completed. Semantic review intelligence, public shopper storefront and cart, durable support conversation history, shipping carrier integration, refunds, Shopify inventory write-back, advanced analytics, observability and automated backups remain future work. Automated CI is a guardrail, not a substitute for staging and manual acceptance testing.
 
 
 ## Workspace team invitations
