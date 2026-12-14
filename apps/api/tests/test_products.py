@@ -436,3 +436,61 @@ def test_readiness_endpoint_checks_database_connection(client):
     response = client.get("/health/ready")
     assert response.status_code == 200
     assert response.json() == {"status": "ready", "database": "connected"}
+
+
+
+def test_workspace_invitation_requires_matching_email_and_is_one_time(client):
+    owner = register(client, "invite-owner@example.com", "Invite Workspace")
+    invitee = register(client, "invitee@example.com", "Invitee Personal")
+    wrong_user = register(client, "wrong-invitee@example.com", "Wrong Personal")
+    owner_headers = auth(owner["access_token"])
+    created = client.post("/api/v1/workspaces/invitations", headers=owner_headers, json={
+        "email": "invitee@example.com", "role": "member"
+    })
+    assert created.status_code == 201
+    token = created.json()["invitation_token"]
+    assert len(token) > 20
+
+    wrong_accept = client.post("/api/v1/workspaces/invitations/accept",
+        headers=auth(wrong_user["access_token"]), json={"token": token})
+    assert wrong_accept.status_code == 403
+
+    accepted = client.post("/api/v1/workspaces/invitations/accept",
+        headers=auth(invitee["access_token"]), json={"token": token})
+    assert accepted.status_code == 201
+    assert accepted.json()["workspace_id"] == owner["workspace"]["id"]
+    assert accepted.json()["role"] == "member"
+
+    repeated = client.post("/api/v1/workspaces/invitations/accept",
+        headers=auth(invitee["access_token"]), json={"token": token})
+    assert repeated.status_code == 404
+    memberships = client.get("/api/v1/workspaces", headers=auth(invitee["access_token"]))
+    assert any(row["id"] == owner["workspace"]["id"] for row in memberships.json())
+
+
+def test_workspace_invitation_permissions_and_duplicate_pending_invites(client):
+    owner = register(client, "invite-admin@example.com", "Invite Admin Workspace")
+    member = register(client, "invite-member@example.com", "Invite Member Workspace")
+    db = client.testing_session()
+    try:
+        db.add(main.Membership(user_id=member["user"]["id"], workspace_id=owner["workspace"]["id"], role="member"))
+        db.commit()
+    finally:
+        db.close()
+
+    member_headers = auth(member["access_token"])
+    forbidden = client.post("/api/v1/workspaces/invitations", headers=member_headers, json={
+        "email": "newperson@example.com", "role": "member"
+    })
+    assert forbidden.status_code == 403
+
+    owner_headers = auth(owner["access_token"])
+    payload = {"email": "newperson@example.com", "role": "admin"}
+    assert client.post("/api/v1/workspaces/invitations", headers=owner_headers, json=payload).status_code == 201
+    duplicate = client.post("/api/v1/workspaces/invitations", headers=owner_headers, json=payload)
+    assert duplicate.status_code == 409
+    listed = client.get("/api/v1/workspaces/invitations", headers=owner_headers)
+    assert listed.status_code == 200 and len(listed.json()) == 1
+    assert client.delete(f"/api/v1/workspaces/invitations/{listed.json()[0]['id']}",
+        headers=owner_headers).status_code == 204
+    assert client.get("/api/v1/workspaces/invitations", headers=owner_headers).json() == []
