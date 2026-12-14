@@ -34,3 +34,13 @@
 - Define a privacy/data-retention policy and complete Shopify protected-customer-data review where required.
 - Configure a tested refund workflow, shipping carrier integration, tax rules and inventory write-back before treating this as a complete commerce operations suite.
 - Run staging acceptance tests with real provider test credentials before production traffic.
+
+## Added application operations
+
+- Configure the public store at `/store-settings`; the shopper page is `/store/{slug}`. Only published storefronts are publicly visible.
+- Use `/operations` to attach tracking and issue Stripe refunds for confirmed paid orders.
+- Shopify inventory write-back uses the first active Shopify location and the `write_inventory` scope. Review location and inventory policy before enabling it.
+- Shippo tracking refresh updates status and latest event; it does not buy labels or create carrier shipments.
+- `/api/v1/operations/metrics` exposes process-local counters to authenticated workspace managers. Request IDs and processing-time headers are added to API responses.
+- The built-in rate limiter is process-local. Use a distributed API-gateway limiter for production replicas.
+- Backups are local and unencrypted by default. Copy them to encrypted off-host storage and verify restore procedures before relying on them.
