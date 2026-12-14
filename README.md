@@ -82,6 +82,18 @@ pytest -q
 7. Analytics, integration hardening and production deployment.
 
 
+
+## Catalogue tools
+
+The authenticated product catalogue now supports:
+- Server-side pagination (`page`, `page_size`) with total count in the `X-Total-Count` response header.
+- Category filtering and workspace-specific category discovery.
+- CSV import via `POST /api/v1/products/import.csv` (UTF-8, up to 2 MB). Required columns: `name,sku,price,stock`; optional columns: `description,category,image_url`. Existing SKUs are skipped and row errors are returned.
+- CSV export via `GET /api/v1/catalogue/export.csv`.
+- Product image upload via `POST /api/v1/products/{id}/image`. JPEG, PNG and WebP are accepted up to 5 MB. Images are stored in the API uploads directory and served under `/uploads`.
+
+Docker Compose persists uploaded product images in the `product_uploads` volume. Back up this volume along with PostgreSQL data.
+
 ## Authentication and workspace isolation
 
 The API requires a bearer access token for workspace data:
