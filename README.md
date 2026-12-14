@@ -10,7 +10,7 @@ An AI-powered e-commerce intelligence platform for store owners and shoppers.
 - Protected API endpoints with owner/admin write authorization.
 - Product catalogue API: create, list, search, retrieve, update and delete products.
 - Inventory summary: product count, total units, stock value and low-stock count.
-- Connected dashboard: live API-backed catalogue, product creation, editing, search and deletion.
+- Connected dashboard: live API-backed catalogue, product creation, editing, search, category filters, pagination, image uploads and CSV import/export.
 - PostgreSQL persistence through SQLAlchemy.
 - Docker Compose foundation for the web app, API and database.
 - FastAPI interactive API documentation.
@@ -73,12 +73,12 @@ pytest -q
 
 ## Roadmap
 
-1. Authentication, workspace tenancy and role-based access.
-2. Product editing, images and bulk catalogue import.
-3. Review ingestion, sentiment analysis and summaries.
-4. AI product content generation.
-5. Conversational product discovery and comparison.
-6. Store support assistant and Shopify integration.
+1. Database migrations, refresh-token rotation, password recovery and email verification.
+2. Review ingestion, sentiment analysis and summaries.
+3. AI product content generation.
+4. Conversational product discovery and comparison.
+5. Store support assistant and Shopify integration.
+6. Team invitations and workspace switching.
 7. Analytics, integration hardening and production deployment.
 
 
