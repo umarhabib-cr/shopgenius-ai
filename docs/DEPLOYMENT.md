@@ -30,7 +30,7 @@
 
 - Put the services behind a TLS reverse proxy and firewall; do not expose PostgreSQL publicly.
 - Configure centralized logs, alerting, uptime monitoring and resource limits.
-- Add distributed rate limiting for login, password reset, invitation and webhook endpoints at the proxy/API gateway.
+- Redis-backed distributed rate limiting is enabled for login, registration, password-reset and public storefront routes. Keep Redis private, persistent, and monitored; configure `REDIS_URL` for the API. Add edge-level limits for invitation and webhook routes as defense in depth.
 - Define a privacy/data-retention policy and complete Shopify protected-customer-data review where required.
 - Complete shipping-label purchase, tax calculation, Shopify-originated refund synchronization and multi-location inventory reconciliation before treating this as a full commerce operations suite.
 - Run staging acceptance tests with real provider test credentials before production traffic.
@@ -42,5 +42,5 @@
 - Shopify inventory write-back uses the first active Shopify location and the `write_inventory` scope. Review location and inventory policy before enabling it.
 - Shippo tracking refresh updates status and latest event; it does not buy labels or create carrier shipments.
 - `/api/v1/operations/metrics` exposes process-local counters to authenticated workspace managers. Request IDs and processing-time headers are added to API responses.
-- The built-in rate limiter is process-local. Use a distributed API-gateway limiter for production replicas.
+- Sensitive login, registration, password-reset and public storefront routes use Redis-backed shared fixed-window limits in production. If Redis is unavailable or unconfigured, these protected requests fail closed with HTTP 503. Add edge-level limits for invitation and webhook routes as defense in depth.
 - Backups are local and unencrypted by default. Copy them to encrypted off-host storage and verify restore procedures before relying on them.
