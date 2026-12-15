@@ -1,0 +1,36 @@
+services:
+  api:
+    environment:
+      APP_ENV: production
+      FRONTEND_URL: https://${DOMAIN:?Set DOMAIN in .env}
+      FRONTEND_PUBLIC_URL: https://${DOMAIN:?Set DOMAIN in .env}
+      APP_URL: https://${API_DOMAIN:?Set API_DOMAIN in .env}
+      CORS_ORIGINS: https://${DOMAIN:?Set DOMAIN in .env}
+    ports: !reset []
+  web:
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN:?Set API_DOMAIN in .env}
+    environment:
+      NEXT_PUBLIC_API_URL: https://${API_DOMAIN:?Set API_DOMAIN in .env}
+    ports: !reset []
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+    restart: unless-stopped
+volumes:
+  caddy_data:
+  caddy_config:
