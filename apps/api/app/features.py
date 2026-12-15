@@ -744,11 +744,10 @@ async def operational_middleware(request, call_next):
                                                          socket_connect_timeout=2, socket_timeout=2)
                 ip_key = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
                 key = f"shopgenius:ratelimit:{ip_key}:{route_key}"
-                async with _redis_client.pipeline(transaction=True) as pipe:
-                    pipe.incr(key)
-                    pipe.expire(key, window)
-                    result = await pipe.execute()
-                count = int(result[0])
+                count = int(await _redis_client.eval(
+                    "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]); end; return n",
+                    1, key, window
+                ))
                 if count > maximum:
                     ttl = await _redis_client.ttl(key)
                     _request_counts["limited"] += 1
