@@ -26,6 +26,19 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import create_engine, func, select, text
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
+import sentry_sdk
+from sentry_sdk.integrations.fastapi import FastApiIntegration
+from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
+
+_sentry_dsn = os.getenv("SENTRY_DSN", "").strip()
+if _sentry_dsn:
+    sentry_sdk.init(
+        dsn=_sentry_dsn,
+        integrations=[FastApiIntegration(), SqlalchemyIntegration()],
+        environment=os.getenv("APP_ENV", "development"),
+        traces_sample_rate=float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.05")),
+        send_default_pii=False,
+    )
 
 from .models import AccountActionToken, Base, Membership, Order, OrderItem, Product, ProductVariant, RefreshSession, RefundRecord, Review, ShopifyConnection, ShopifyOAuthState, User, Workspace, WorkspaceInvitation
 
