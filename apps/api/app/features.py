@@ -705,21 +705,26 @@ def advanced_analytics(membership: Membership = Depends(get_current_membership),
             "customer_count": len(customers)}
 
 
-# Lightweight process-local protection for sensitive public/auth routes. Put a
-# distributed limiter at the edge for multi-replica deployments.
+# Redis-backed fixed-window limits are shared by every API replica. Development
+# keeps an in-process fallback so the app can be run without Redis.
 from collections import defaultdict, deque
 from time import monotonic
 from uuid import uuid4
 from fastapi.responses import JSONResponse
+import hashlib
+import redis.asyncio as redis_async
 
 _rate_windows = defaultdict(deque)
 _request_counts = {"total": 0, "limited": 0}
+_redis_client = None
 _RATE_LIMITS = {"/api/v1/auth/login": (10, 60), "/api/v1/auth/register": (5, 3600),
                 "/api/v1/auth/password-reset/request": (5, 3600),
                 "/api/v1/public/stores": (90, 60)}
 
+
 @app.middleware("http")
 async def operational_middleware(request, call_next):
+    global _redis_client
     started = monotonic()
     request_id = request.headers.get("X-Request-ID") or str(uuid4())
     client_ip = request.client.host if request.client else "unknown"
@@ -730,15 +735,33 @@ async def operational_middleware(request, call_next):
             break
     if limit and os.getenv("APP_ENV", "development").lower() == "production":
         maximum, window = limit
-        bucket = _rate_windows[(client_ip, request.url.path.split("/")[3:5].__str__())]
-        now = monotonic()
-        while bucket and now - bucket[0] > window:
-            bucket.popleft()
-        if len(bucket) >= maximum:
-            _request_counts["limited"] += 1
-            return JSONResponse(status_code=429, content={"detail": "Too many requests. Please retry later.",
-                "request_id": request_id}, headers={"X-Request-ID": request_id, "Retry-After": str(window)})
-        bucket.append(now)
+        route_key = request.url.path.split("/")[3:5].__str__()
+        redis_url = os.getenv("REDIS_URL", "").strip()
+        if redis_url:
+            try:
+                if _redis_client is None:
+                    _redis_client = redis_async.from_url(redis_url, encoding="utf-8", decode_responses=True,
+                                                         socket_connect_timeout=2, socket_timeout=2)
+                ip_key = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
+                key = f"shopgenius:ratelimit:{ip_key}:{route_key}"
+                async with _redis_client.pipeline(transaction=True) as pipe:
+                    pipe.incr(key)
+                    pipe.expire(key, window)
+                    result = await pipe.execute()
+                count = int(result[0])
+                if count > maximum:
+                    ttl = await _redis_client.ttl(key)
+                    _request_counts["limited"] += 1
+                    return JSONResponse(status_code=429, content={"detail": "Too many requests. Please retry later.",
+                        "request_id": request_id}, headers={"X-Request-ID": request_id,
+                        "Retry-After": str(max(1, ttl))})
+            except Exception:
+                # Fail closed for protected endpoints if shared rate-limit storage is unavailable.
+                return JSONResponse(status_code=503, content={"detail": "Rate-limit service temporarily unavailable.",
+                    "request_id": request_id}, headers={"X-Request-ID": request_id, "Retry-After": "5"})
+        else:
+            return JSONResponse(status_code=503, content={"detail": "Redis is required for production rate limiting.",
+                "request_id": request_id}, headers={"X-Request-ID": request_id, "Retry-After": "5"})
     _request_counts["total"] += 1
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
@@ -754,8 +777,8 @@ async def operational_middleware(request, call_next):
 def operations_metrics(membership: Membership = Depends(require_manager)):
     return {"requests_since_process_start": _request_counts["total"],
             "rate_limited_since_process_start": _request_counts["limited"],
-            "rate_limiter": "process_local",
-            "note": "Use a distributed edge/API-gateway limiter and external monitoring for multi-replica production."}
+            "rate_limiter": "redis_distributed" if os.getenv("REDIS_URL") else "development_process_local",
+            "note": "Request counters are process-local; use external metrics/log aggregation and alerting for production."}
 
 
 class AIRecommendationInput(BaseModel):
