@@ -2,6 +2,21 @@
 
 ShopGenius AI is a self-hosted e-commerce intelligence platform. Each customer downloads the source, runs it on their own computer or server, and accesses their private installation in a browser. **You do not need a ShopGenius-hosted plan, our server, or a domain to run it locally.**
 
+## Technology stack
+
+This is a **full-stack application** built with the following languages and technologies:
+
+- **Languages:** Python, TypeScript, JavaScript, SQL, Shell (Bash), PowerShell
+- **Frontend:** Next.js, React
+- **Backend/API:** Python, FastAPI, Pydantic
+- **Database & ORM:** PostgreSQL, SQLAlchemy, Alembic
+- **Caching & rate limiting:** Redis
+- **Containers & deployment:** Docker, Docker Compose
+- **Testing & quality:** pytest, TypeScript type checking, ESLint, frontend production build
+- **Integrations:** OpenAI, Gemini, Stripe, Shopify, Shippo (optional; customer credentials required)
+
+GitHub's language indicator automatically highlights the language with the largest detected share of code. It may therefore show **Python** as the primary language even though ShopGenius AI uses several languages across its frontend, backend, infrastructure and scripts.
+
 ## Install and run
 
 ### Windows
