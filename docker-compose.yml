@@ -13,11 +13,23 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
   api:
     build: ./apps/api
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-shopgenius}:${POSTGRES_PASSWORD:-change-this-local-password}@db:5432/${POSTGRES_DB:-shopgenius}
       APP_ENV: ${APP_ENV:-development}
+      REDIS_URL: redis://redis:6379/0
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-change-this-secret-before-deploying}
       ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
       REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
@@ -49,6 +61,8 @@ services:
     ports: ["8000:8000"]
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
@@ -102,3 +116,4 @@ services:
 volumes:
   postgres_data:
   product_uploads:
+  redis_data:
