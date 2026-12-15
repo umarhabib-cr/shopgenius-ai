@@ -30,6 +30,8 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-shopgenius}:${POSTGRES_PASSWORD:-change-this-local-password}@db:5432/${POSTGRES_DB:-shopgenius}
       APP_ENV: ${APP_ENV:-development}
       REDIS_URL: redis://redis:6379/0
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.05}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-change-this-secret-before-deploying}
       ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
       REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
