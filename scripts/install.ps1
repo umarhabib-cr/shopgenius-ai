@@ -24,7 +24,7 @@ function Set-EnvValue([string]$Name, [string]$Value) {
 if (-not (Test-Path ".env")) { Copy-Item ".env.example" ".env"; Write-Host "Created .env from .env.example" }
 $envText = Get-Content ".env" -Raw
 if ($envText -match "(?m)^POSTGRES_PASSWORD=change-this-local-password$" -or $envText -notmatch "(?m)^POSTGRES_PASSWORD=.+$") {
-    Set-EnvValue "POSTGRES_PASSWORD" ([guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N"))
+    Set-EnvValue "POSTGRES_PASSWORD" (New-RandomSecret)
 }
 $envText = Get-Content ".env" -Raw
 if ($envText -match "(?m)^JWT_SECRET_KEY=replace-with-a-long-random-secret$" -or $envText -notmatch "(?m)^JWT_SECRET_KEY=.+$") { Set-EnvValue "JWT_SECRET_KEY" (New-RandomSecret) }
